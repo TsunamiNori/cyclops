@@ -62,7 +62,7 @@ async function all(from) { let s = 0; for (let i = 0; i < 4; i++) s = s * 7 + aw
 const chatter = `indexedDB.open("notes", 1).onupgradeneeded = (e) => e.target.result.createObjectStore("s");
 setInterval(() => { document.cookie = "seen=" + Date.now(); localStorage.setItem("seen", Date.now()); new BroadcastChannel("news").postMessage(1);
   indexedDB.open("notes", 1).onsuccess = (e) => { const db = e.target.result; db.transaction("s", "readwrite").objectStore("s").put(Date.now(), 1); db.close(); }; }, 3000); 0`;
-const server = createServer((q, r) => { r.setHeader("content-type", "text/html"); r.end("<title>x</title>"); }).listen(0, "127.0.0.1");
+const server = createServer((q, r) => { r.setHeader("content-type", "text/html"); r.end("<!doctype html><title>x</title>"); }).listen(0, "127.0.0.1");
 await new Promise((d) => server.on("listening", d)); const site = `http://127.0.0.1:${server.address().port}/`;
 
 const compute = {
@@ -94,6 +94,13 @@ const scenes = {
   async compute(b, note) {
     const c = await connect(b.url), p = await c.page(); await p.run("1"); // or the first would also count what it takes to make the page
     for (const [name, text] of Object.entries(compute)) { const from = performance.now(); note(`${name}: the answer`, await p.run(text), true); note(`${name}, ms`, performance.now() - from); }
+  },
+  // An animation on a long page: every frame gives one element another `style`, and something asks where things are.
+  async frames(b, note) {
+    const c = await connect(b.url), p = await c.page(site); await until(() => p.run("document.title === 'x'"), "the page");
+    await p.run(`document.head.insertAdjacentHTML("beforeend", "<style>:root{--gap:4px;--ink:#123} body{counter-reset:line} .row{display:flex;gap:var(--gap);color:var(--ink)} .row::before{counter-increment:line;content:counter(line)} .cell{padding:var(--gap);border:1px solid;font-size:.9em}</style>"); document.body.innerHTML = "<div id=ball style='position:absolute'>o</div>" + "<div class=row><span class=cell>one</span><span class=cell>two</span><b class=cell>three</b></div>".repeat(1500); document.body.offsetHeight`);
+    const from = performance.now();
+    note("frames: where it is", await p.run("(() => { let sum = 0; for (let i = 0; i < 20; i++) { ball.style.left = i * 1.5 + 'px'; sum += ball.getBoundingClientRect().x + document.body.lastChild.getBoundingClientRect().bottom; } return sum; })()"), true); note("frames: twenty, ms", performance.now() - from);
   },
 };
 

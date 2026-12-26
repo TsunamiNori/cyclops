@@ -38,6 +38,8 @@ pub struct Node {
     /// below it, and when its `style` attribute did. Both by `Document.changes`.
     touched: u64
     restyled: u64
+    /// When an attribute other than `class` and `style` changed, or the node was made.
+    renamed: u64
 }
 
 pub struct Document {
@@ -107,7 +109,7 @@ pub fn Document.add(mut doc: Document, kind: Kind, name: view str, text: view st
     if kind == Kind.Element && is_rare(name) { doc.rare.insert(name.to_owned()) }
     doc.nodes.push(Node {
         kind, name: name.to_owned(), space: .Html, text: text.to_owned(), attrs: []
-        parent: NIL, first: NIL, last: NIL, next: NIL, prev: NIL, touched: 0, restyled: 0
+        parent: NIL, first: NIL, last: NIL, next: NIL, prev: NIL, touched: 0, restyled: 0, renamed: doc.changes
     })
     id
 }
@@ -337,6 +339,7 @@ pub fn Document.has_attr(doc: Document, id: u64, name: str) -> bool {
 /// Another attribute can matter to the siblings too, as in `.open + div`.
 fn Document.touch(mut doc: Document, id: u64, name: view str) {
     doc.changes += 1
+    if !(name is "style" | "class") { doc.nodes[id].renamed = doc.changes }
     if name == "style" && !doc.style_is_matched { doc.nodes[id].restyled = doc.changes } else {
         let parent = doc.nodes[id].parent
         doc.nodes[if parent == NIL { id } else { parent }].touched = doc.changes

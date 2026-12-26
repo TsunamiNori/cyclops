@@ -342,6 +342,7 @@ fn Layout.note_boxes(mut l: Layout, doc: cyclops.dom.Document) -> bool {
     if changed.is_empty() { return false }
     l.styles.boxes = move now
     l.styles.supplies += 1
+    l.styles.turns += 1
     if l.styles.has_conditions { for e in changed { l.styles.forget_inside(doc, e, 0) } }
     true
 }

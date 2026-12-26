@@ -221,6 +221,7 @@ pub fn Layout.run(mut l: Layout, mut doc: cyclops.dom.Document, view: (f64, f64)
     if view.0 != l.styles.view.0 || view.1 != l.styles.view.1 {
         l.styles.view = view
         l.styles.supplies += 1
+        l.styles.turns += 1
     }
     if scroll.0 != l.scroll.0 || scroll.1 != l.scroll.1 {
         l.scroll = scroll
