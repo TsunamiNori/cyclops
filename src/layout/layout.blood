@@ -181,6 +181,8 @@ pub struct Layout {
     /// While a PDF is made: no backgrounds, and the text that was painted.
     is_bare: bool
     is_heard: bool
+    /// The one fixed element that is painted now, while the page goes on paper. None of them otherwise.
+    only: Option<u64> = .None
     said: Vec<Said>
     /// Elements with a `container-type`, in the order of the page.
     boxed: Vec<u64>

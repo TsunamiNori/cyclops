@@ -8,7 +8,7 @@ pub const USER_AGENT: str = "Mozilla/5.0 (compatible; Cyclops/${VERSION})"
 
 priv const USAGE: str = """
 cyclops fetch URL [--markdown | --text | --links | --html | --eval SCRIPT
-               | --screenshot FILE [--full] | --pdf FILE] [--console]
+               | --screenshot FILE [--full] | --pdf FILE [--pdf-options JSON]] [--console]
               [--wait MS] [--timeout MS] [--profile-dir DIR] [--block-private-networks]
               [--size WIDTHxHEIGHT[xSCALE]] [--max-memory MB] [--files DIR]...
               [--proxy URL] [--no-proxy HOSTS] [--ca-file FILE] [--no-sandbox]
@@ -26,6 +26,8 @@ cyclops serve [--port N] [--profile-dir DIR] [--block-private-networks] [--ca-fi
 --with-key puts a secret into the address of the port, so that only who sees the address gets in.
 --files says that files for pages (uploads and file: addresses) come only from DIR. Without it they
     come from everywhere but hidden files in your home, ~/Library and /run/secrets.
+--pdf-options takes what Page.printToPDF takes, such as {"paperWidth":8.27,"displayHeaderFooter":true},
+    or the name of a file with that. What `@page` says in the page goes first.
 --no-sandbox leaves out the sandbox, for systems where it gets in the way.
 cyclops mcp [--profile-dir DIR] [--block-private-networks] [--proxy URL] [--no-proxy HOSTS]
             [--ca-file FILE] [--files DIR]... [--no-sandbox]
@@ -133,6 +135,15 @@ priv fn fetch(args: Vec<str>) -> u8
     // Behind the fence nothing can be made here any more, so the file is opened now.
     let wanted = option(args, "--screenshot")
     if wanted.is_none() { wanted = option(args, "--pdf") }
+    let how = option(args, "--pdf-options") ?? "{}"
+    if !how.starts_with("{") {
+        let read: Result<Vec<u8>, std.sys.IoError> = try std.sys.Fs.read(how)
+        let .Ok(bytes) = read else {
+            std.sys.Stdio.eprintln("cyclops: cannot read ${how}")
+            return 1
+        }
+        how = std.text.from_utf8_lossy(bytes[..])
+    }
     let picture: Option<std.os.Fd> = if wanted is .Some(path) { place_for(path) } else { .None }
     if wanted is .Some(path) && picture.is_none() {
         std.sys.Stdio.eprintln("cyclops: cannot write ${path}")
@@ -144,7 +155,7 @@ priv fn fetch(args: Vec<str>) -> u8
         // `--parent` is what `cyclops api` says to its browsers, so that none is left when it ends.
         cyclops.js.Engine.mind((std.num.parse_u64(option(args, "--max-memory") ?? "") ?? 0) * 1_000_000, std.num.parse_u64(option(args, "--parent") ?? "") ?? 0)
         start_behind_fence(args, true)
-        code = show(args, move setup, picture)
+        code = show(args, move setup, picture, how)
     }
     if move picture is .Some(file) { std.sys.Fs.close_quiet(move file) }
     code
@@ -158,7 +169,7 @@ priv fn view_of(size: str) -> str {
 }
 
 /// Loads the page and prints what was asked for, or writes it into `picture`.
-priv fn show(args: Vec<str>, move setup: cyclops.net.Setup, picture: Option<std.os.Fd>) -> u8
+priv fn show(args: Vec<str>, move setup: cyclops.net.Setup, picture: Option<std.os.Fd>, how: str) -> u8
     needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Fs, std.sys.Stdio, cyclops.js.Engine } {
     let opened: Result<cyclops.cdp.Browser, std.sys.IoError> = try cyclops.cdp.alone(setup)
     let .Ok(made) = move opened else {
@@ -184,7 +195,7 @@ priv fn show(args: Vec<str>, move setup: cyclops.net.Setup, picture: Option<std.
         browser.targets[0].tab.want_picture("{\"format\":\"${if is_jpeg { "jpeg" } else { "png" }}\",\"captureBeyondViewport\":${args.contains("--full")}}")
         code = write_picture(mut browser, picture, path)
     } else if option(args, "--pdf") is .Some(path) {
-        browser.targets[0].tab.want_pdf("{\"printBackground\":true}")
+        browser.targets[0].tab.want_pdf(how)
         code = write_picture(mut browser, picture, path)
     } else if option(args, "--eval") is .Some(script) {
         let result: Result<cyclops.js.Value, cyclops.js.Throw> = try browser.targets[0].tab.vm.run(script, "eval")
@@ -222,6 +233,10 @@ priv fn replace(file: std.os.Fd, bytes: Vec<u8>) needs { std.sys.Fs } fails { st
 priv fn write_picture(mut browser: cyclops.cdp.Browser, to: Option<std.os.Fd>, path: str) -> u8
     needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Fs, std.sys.Stdio, cyclops.js.Engine } {
     if picture_of(mut browser) is .Some(picture) && to is .Some(file) {
+        if picture.is_empty() {
+            std.sys.Stdio.eprintln("cyclops: ${browser.targets[0].tab.paper_trouble}")
+            return 1
+        }
         let done: Result<(), std.sys.IoError> = try replace(file, picture)
         if done.is_ok() { return 0 }
     }

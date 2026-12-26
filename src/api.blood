@@ -156,14 +156,50 @@ priv fn within(text: str, low: u64, high: u64) -> Option<u64> {
     if n < low || n > high { .None } else { .Some(n) }
 }
 
+/// Width and height in millimetres.
+priv fn paper_named(name: str) -> Option<(f64, f64)> {
+    .Some(match name {
+        "a0" => (841.0, 1189.0), "a1" => (594.0, 841.0), "a2" => (420.0, 594.0), "a3" => (297.0, 420.0), "a4" => (210.0, 297.0), "a5" => (148.0, 210.0), "a6" => (105.0, 148.0),
+        "letter" => (215.9, 279.4), "legal" => (215.9, 355.6), "tabloid" => (279.4, 431.8),
+        _ => return .None,
+    })
+}
+
+/// `20mm`, `2cm`, `1in` and `40` or `40px`, in inches.
+priv fn inches_of(text: str) -> Option<f64> {
+    let (number, by): (str, f64) = (text.clone(), 96.0)
+    for unit in [("mm", 25.4f64), ("cm", 2.54f64), ("in", 1.0f64), ("px", 96.0f64)] {
+        if !text.ends_with(unit.0) { continue }
+        number = text[0..text.len() - 2].clone()
+        by = unit.1
+    }
+    let n = std.num.parse_f64(number.trim()) ?? return .None
+    if n >= 0.0 && n <= 10_000.0 { .Some(n / by) } else { .None }
+}
+
 /// Makes what was asked for.
 priv fn take(asked: Vec<(str, str)>, shop: Shop) -> Reply needs { std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Process } {
     let (url, html, format) = ("", "", "jpg")
     let (width, height, scale, delay, limit) = (1280u64, 1024u64, 1u64, 0u64, 30u64)
     let is_full = false
+    let paper: Vec<str> = []
+    let edges: Vec<(str, f64)> = []
     for one in asked {
         let (name, value) = (one.0.clone(), one.1.clone())
         match name {
+            "pdf_paper_format" => {
+                let (w, h) = paper_named(cyclops.html.lower(value)) ?? return wrong("pdf_paper_format is a0 to a6, letter, legal or tabloid")
+                paper.push("\"paperWidth\":${w / 25.4},\"paperHeight\":${h / 25.4}")
+            },
+            "pdf_landscape" | "pdf_print_background" => {
+                if !(value is "true" | "false") { return wrong("${name} is true or false") }
+                paper.push("\"${if name == "pdf_landscape" { "landscape" } else { "printBackground" }}\":${value}")
+            },
+            "pdf_margin" | "pdf_margin_top" | "pdf_margin_right" | "pdf_margin_bottom" | "pdf_margin_left" => {
+                edges.push((name.clone(), inches_of(value) ?? return wrong("${name} is something like 20mm, 2cm, 1in or 40")))
+            },
+            "pdf_header_html" => paper.push("\"displayHeaderFooter\":true,\"headerTemplate\":${cyclops.js.quote(if value.is_empty() { "<i></i>" } else { value })}"),
+            "pdf_footer_html" => paper.push("\"displayHeaderFooter\":true,\"footerTemplate\":${cyclops.js.quote(if value.is_empty() { "<i></i>" } else { value })}"),
             "access_key" => {},
             "url" => url = value.trim().clone(),
             "html" => html = value,
@@ -186,6 +222,17 @@ priv fn take(asked: Vec<(str, str)>, shop: Shop) -> Reply needs { std.sys.Clock,
         _ => return wrong("format is png, jpg, pdf, html or markdown"),
     }
     if width * height * scale * scale > MOST_PIXELS { return wrong("the picture would have more than 40 million pixels") }
+    if format != "pdf" && !(paper.is_empty() && edges.is_empty()) { return wrong("what begins with pdf_ needs format=pdf") }
+    // One of the two alone does not bring the usual text of the other.
+    let has_header = paper.any({ p => p.contains("\"headerTemplate\":") })
+    let has_footer = paper.any({ p => p.contains("\"footerTemplate\":") })
+    if has_header != has_footer { paper.push("\"${if has_header { "footer" } else { "header" }}Template\":\"<i></i>\"") }
+    for side in ["Top", "Right", "Bottom", "Left"] {
+        let width: Option<f64> = .None
+        for e in edges { if e.0 == "pdf_margin" { width = .Some(e.1) } }
+        for e in edges { if e.0 == "pdf_margin_${cyclops.html.lower(side)}" { width = .Some(e.1) } }
+        if width is .Some(w) { paper.push("\"margin${side}\":${w}") }
+    }
     if url.is_empty() == html.is_empty() { return wrong("give either url or html") }
     let small = cyclops.html.lower(url)
     // No file: or data: address, and nothing that the command line would take for an option.
@@ -200,12 +247,12 @@ priv fn take(asked: Vec<(str, str)>, shop: Shop) -> Reply needs { std.sys.Clock,
     let folder = "${shop.folder}/${name}"
     let made: Result<(), std.sys.IoError> = try std.sys.Fs.create_dir_mode(folder, 0o700)
     if made.is_err() { return refusal("500 Internal Server Error", "internal_error", "there is no place for the picture") }
-    let reply = work(url, html, format, type, "${width}x${height}x${scale}", is_full, delay, limit, folder, shop)
+    let reply = work(url, html, format, type, "${width}x${height}x${scale}", is_full, "{${std.text.join(paper, ",")}}", delay, limit, folder, shop)
     let _ = try std.sys.Fs.remove_tree(folder)
     reply
 }
 
-priv fn work(url: str, html: str, format: str, type: str, size: str, is_full: bool, delay: u64, limit: u64, folder: str, shop: Shop) -> Reply needs { std.sys.Fs, std.sys.Process } {
+priv fn work(url: str, html: str, format: str, type: str, size: str, is_full: bool, paper: str, delay: u64, limit: u64, folder: str, shop: Shop) -> Reply needs { std.sys.Fs, std.sys.Process } {
     let file = "${folder}/out.${format}"
     let page = url.clone()
     let command = std.sys.command(shop.program)
@@ -224,6 +271,11 @@ priv fn work(url: str, html: str, format: str, type: str, size: str, is_full: bo
     for a in shop.passed_on { std.sys.arg(mut command, a) }
     let is_text = format is "html" | "markdown"
     if is_text { std.sys.arg(mut command, "--${format}") } else { for a in [if format == "pdf" { "--pdf" } else { "--screenshot" }, file.clone()] { std.sys.arg(mut command, a) } }
+    if format == "pdf" && paper != "{}" {
+        let kept: Result<(), std.sys.IoError> = try std.sys.Fs.write("${folder}/paper.json", bytes_of(paper))
+        if kept.is_err() { return refusal("500 Internal Server Error", "internal_error", "there is no place for the options") }
+        for a in ["--pdf-options", "${folder}/paper.json"] { std.sys.arg(mut command, a) }
+    }
     if is_full && !is_text && format != "pdf" { std.sys.arg(mut command, "--full") }
     // It ends by itself at the limit. If it does not, it is ended.
     std.sys.timeout(mut command, (limit + 15) * 1_000_000_000)
@@ -235,6 +287,7 @@ priv fn work(url: str, html: str, format: str, type: str, size: str, is_full: bo
     if out.status is .Code { code: 6 } { return refusal("500 Internal Server Error", "out_of_memory", "the page took more than ${shop.most_memory} MB of memory") }
     if !(out.status is .Code { code: 0 }) {
         let why = std.text.from_utf8_lossy(out.stderr[..]).trim().clone()
+        if why.contains("invalid print parameters") { return wrong("the margins leave no room on the paper") }
         let at = why.find("net::") ?? return refusal("500 Internal Server Error", "internal_error", "the page could not be drawn")
         let error = why[at..why.len()].clone()
         let name = error[0..error.find("\n") ?? error.len()].clone()

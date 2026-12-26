@@ -158,7 +158,7 @@ pub fn Layout.paint(mut l: Layout, doc: cyclops.dom.Document, mut fonts: cyclops
         canvas: cyclops.paint.Canvas.new(width, height, ground), fonts: std.mem.replace(mut fonts, cyclops.paint.Fonts.new())
         m: cyclops.paint.scaled(scale, scale).after(cyclops.paint.moved(0.0 - area.x, 0.0 - area.y)), colors: Map.new(), ground: NIL, ends: UNKNOWN, deep: 0, veiled: []
     }
-    if doc.page_of(l.styles.tree) is .Some(root) && root < l.placed.len() && l.placed[root].run == l.runs {
+    if l.only is .Some(node) { l.paint_whole(doc, mut s, node) } else if doc.page_of(l.styles.tree) is .Some(root) && root < l.placed.len() && l.placed[root].run == l.runs {
         l.paint_ground(doc, mut s, root)
         l.paint_whole(doc, mut s, root)
         for node in l.on_top(doc) {
@@ -229,6 +229,8 @@ fn Layout.collect(mut l: Layout, doc: cyclops.dom.Document, node: u64, mut out: 
         if !doc.is_element(child) || child >= l.placed.len() { continue }
         let look = l.look(doc, child)
         if look.outer == Outer.None || (!doc.raised.is_empty() && doc.raised.contains(child)) { continue }
+        // On paper what is fixed is painted by itself, on every sheet.
+        if l.is_heard && look.position == V_FIXED { continue }
         if l.depth_of(doc, child) is .Some((z, is_whole)) {
             out.push((z, child, is_whole))
             if is_whole { continue }

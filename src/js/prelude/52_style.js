@@ -232,7 +232,7 @@ host.styleOf = (e) => INLINE.get(e) ?? INLINE.set(e, declaration({ element: e, r
 // Style sheets
 
 let sheetChanges = 0;
-const AT_RULES = { media: () => CSSMediaRule, supports: () => CSSSupportsRule, layer: () => CSSLayerBlockRule, container: () => CSSContainerRule, keyframes: () => CSSKeyframesRule, "font-face": () => CSSFontFaceRule, property: () => CSSPropertyRule };
+const AT_RULES = { media: () => CSSMediaRule, supports: () => CSSSupportsRule, layer: () => CSSLayerBlockRule, container: () => CSSContainerRule, keyframes: () => CSSKeyframesRule, "font-face": () => CSSFontFaceRule, page: () => CSSPageRule, property: () => CSSPropertyRule };
 const readRules = (text, sheet, parent = null) => {
   const out = [], all = host.cssRules(text);
   for (let i = 0; i < all.length; i += 3) {
@@ -265,6 +265,7 @@ class CSSKeyframeRule extends CSSRule { get type() { return 8; } get keyText() {
 class CSSKeyframesRule extends CSSRule { get type() { return 7; } get name() { return RULE.get(this).condition; } get cssRules() { return ruleList(framesOf(this)); } appendRule(t) { framesOf(this).push(...readRules(t, null, this).map((r) => makeRule(CSSKeyframeRule, RULE.get(r)))); } get cssText() { return `@keyframes ${this.name} { \n${framesOf(this).map((r) => "  " + r.cssText).join("\n")}\n}`; } } platform(CSSKeyframesRule);
 const framesOf = (r) => { const a = RULE.get(r); return a.frames ??= readRules(a.body, a.sheet, r).map((x) => makeRule(CSSKeyframeRule, RULE.get(x))); };
 class CSSFontFaceRule extends CSSRule { get type() { return 5; } get style() { return styled(this); } get cssText() { return `@font-face { ${writeBlock(mapOf(this))} }`; } } platform(CSSFontFaceRule);
+class CSSPageRule extends CSSRule { get type() { return 6; } get selectorText() { return RULE.get(this).condition; } get style() { return styled(this); } get cssText() { return `@page ${this.selectorText}${this.selectorText && " "}{ ${writeBlock(mapOf(this))} }`; } } platform(CSSPageRule);
 class CSSPropertyRule extends CSSRule {
   get name() { return RULE.get(this).condition; }
   get syntax() { return unquoted(mapOfProperty(this).syntax ?? ""); }
@@ -422,7 +423,7 @@ const measured = new Set(), ruleIndex = (root) => {
   const sheets = [...host.styleSheets(root), ...root.adoptedStyleSheets];
   if (index !== undefined && index.key === key && index.sheets.length === sheets.length && index.sheets.every((s, i) => s === sheets[i])) { index.at = now; return; }
   const id = host.startIndex(root); let order = 0;
-  const faces = []; let base;
+  const faces = [], papers = []; let base;
   const layers = [], rank = (name) => { let i = layers.indexOf(name); if (i < 0) i = layers.push(name) - 1; return i; };
   const walk = (rules, layer = "", outer = null, when = undefined) => { for (const r of rules) {
     if (r instanceof CSSStyleRule) {
@@ -432,6 +433,7 @@ const measured = new Set(), ruleIndex = (root) => {
     }
     else if (r instanceof CSSKeyframesRule) { const a = RULE.get(r); a.ends ??= [NUMBERED.push([r, /^(from|0%)$/i]) - 1, NUMBERED.push([r, /^(to|100%)$/i]) - 1]; host.addFrames(a.condition.replace(/^(["'])(.*)\1$/, "$2"), ...a.ends); }
     else if (r instanceof CSSFontFaceRule) faces.push([r, base]);
+    else if (r instanceof CSSPageRule) papers.push({ of: RULE.get(r).condition, body: RULE.get(r).body });
     else if (r instanceof CSSPropertyRule) registered(r);
     else if (r instanceof CSSLayerStatementRule) for (const n of r.nameList) rank(layer === "" ? n : `${layer}.${n}`);
     else if (r instanceof CSSMediaRule) { if (mediaMatches(RULE.get(r).condition, size)) walk(inside(r, outer), layer, outer, when); }
@@ -447,7 +449,7 @@ const measured = new Set(), ruleIndex = (root) => {
   };
   for (const r of ownRules()) { const a = RULE.get(r); a.number ??= NUMBERED.push(r) - 1; host.addRule(id, a.number, 0, a.selector); }
   for (const s of sheets) { const a = SHEET.get(s); base = s.href; if (!a.disabled && mediaMatches(a.media, size)) walk(sheetRules(s)); }
-  if (root === document) host.setFontRules?.(faces);
+  if (root === document) { host.setFontRules?.(faces); host.paperRules = papers; }
   INDEX.set(root, { key, at: host.changes(), sheets });
 };
 /** Rules by the number they have on the other side, in `src/layout`. A frame of an animation is there as its rule and which one it is. */

@@ -7,12 +7,23 @@ pub struct Said { pub letters: Vec<u32>, pub x: f64, pub y: f64, pub width: f64,
 /// No more sheets than this come out of one page.
 const MOST_SHEETS: u64 = 2000
 
-/// Where each sheet begins, from the top of the page, and at last where the page ends. A cut goes
-/// between lines and not through them, and neither through pictures nor rows of a table.
-pub fn Layout.sheets(mut l: Layout, doc: cyclops.dom.Document, height: f64) -> Vec<f64> {
+/// What of the page is on one sheet: from `top` to `low`. A table that goes on from the sheet before has its
+/// heading above that again, and one that goes on after it has its foot below. Both are places on the page.
+pub struct Sheet { pub top: f64, pub low: f64, pub head: Option<Rect>, pub foot: Option<Rect> }
+
+/// A table whose heading or foot comes again on every sheet.
+struct Table { place: Rect, head: Option<Rect>, foot: Option<Rect>, first_row: f64 }
+
+/// How much of a sheet a heading may take to come again.
+const MOST_HEAD: f64 = 0.25
+
+/// Cuts the page into sheets, of which the first has room for `first` and the others for `height`. A cut
+/// goes between lines and not through them, and neither through pictures nor rows of a table.
+pub fn Layout.sheets(mut l: Layout, doc: cyclops.dom.Document, first: f64, height: f64) -> Vec<Sheet> {
     let end = l.extent(doc).1
     let whole: Vec<(f64, f64)> = []
     let forced: Vec<f64> = []
+    let tables: Vec<Table> = []
     for node in 0..l.placed.len() {
         if node < l.texts.len() && l.texts[node].0 == l.runs { for spot in l.spots[l.texts[node].1] { whole.push((spot.y, spot.y + spot.height)) } }
         if l.placed[node].run != l.runs || !doc.is_element(node) { continue }
@@ -22,24 +33,75 @@ pub fn Layout.sheets(mut l: Layout, doc: cyclops.dom.Document, height: f64) -> V
         if is_cut_word(l.word(doc, node, "break-before")) { forced.push(r.y) }
         if is_cut_word(l.word(doc, node, "break-after")) { forced.push(r.y + r.height) }
         let name = doc.nodes[node].name
+        if name == "table" && l.table_at(doc, node, r, height * MOST_HEAD) is .Some(found) {
+            // A heading does not stand alone at the end of a sheet.
+            whole.push((r.y, found.first_row))
+            tables.push(found)
+        }
+        // What is to stay whole and is higher than a sheet begins at least on a fresh one.
+        if r.height > height && l.word(doc, node, "break-inside").starts_with("avoid") { forced.push(r.y) }
         // What a heading stands over begins on the same sheet.
         if name is "h1" | "h2" | "h3" | "h4" | "h5" | "h6" { whole.push((r.y, r.y + r.height + 48.0)) } else if look.natural.is_some() || name == "tr" || l.word(doc, node, "break-inside").starts_with("avoid") {
             whole.push((r.y, r.y + r.height))
         }
     }
-    let cuts: Vec<f64> = [0.0]
+    let out: Vec<Sheet> = []
     let top = 0.0
-    while cuts.len() < MOST_SHEETS {
-        let next = top + height
-        for f in forced { if f > top + 0.5 && f < next { next = f } }
-        if next >= end - 0.5 { break }
-        // Where things lie over each other nothing may be free of all of them. Then only lines count.
-        next = clean_cut(whole, top, next, height) ?? clean_cut(whole, top, next, height * 0.1) ?? next
-        cuts.push(next)
+    while out.len() < MOST_SHEETS {
+        let room = if out.is_empty() { first } else { height }
+        let head: Option<Rect> = .None
+        for t in tables { if head.is_none() && t.head is .Some(h) && h.y + h.height <= top + 0.5 && last_of(t) > top + 0.5 { head = .Some(h) } }
+        if head is .Some(h) { room -= h.height }
+        let next = cut_after(whole, forced, top, room, height)
+        let is_last = next >= end - 0.5
+        let foot: Option<Rect> = .None
+        if !is_last {
+            for t in tables { if foot.is_none() && t.foot is .Some(f) && t.first_row <= next + 0.5 && f.y > next + 0.5 { foot = .Some(f) } }
+            if foot is .Some(f) { next = cut_after(whole, forced, top, room - f.height, height) }
+        }
+        if is_last || out.len() + 1 == MOST_SHEETS { next = std.f64.max(end, top + 1.0) }
+        out.push(Sheet { top, low: next, head, foot })
+        if is_last { break }
         top = next
     }
-    cuts.push(std.f64.max(end, top + 1.0))
-    cuts
+    out
+}
+
+/// Where the rows of a table end.
+fn last_of(t: Table) -> f64 { if t.foot is .Some(f) { f.y } else { t.place.y + t.place.height } }
+
+/// Where a sheet ends that begins at `top` and has this much room.
+fn cut_after(whole: Vec<(f64, f64)>, forced: Vec<f64>, top: f64, room: f64, height: f64) -> f64 {
+    let next = top + std.f64.max(room, 1.0)
+    for f in forced { if f > top + 0.5 && f < next { next = f } }
+    // Where things lie over each other nothing may be free of all of them. Then only lines count.
+    clean_cut(whole, top, next, height) ?? clean_cut(whole, top, next, height * 0.1) ?? next
+}
+
+/// The heading and the foot of a table, if they are low enough to come again.
+fn Layout.table_at(mut l: Layout, doc: cyclops.dom.Document, table: u64, place: Rect, most: f64) -> Option<Table> {
+    let found = Table { place, head: .None, foot: .None, first_row: 0.0 }
+    let child = doc.nodes[table].first
+    while child != NONE {
+        if child < l.placed.len() && l.placed[child].run == l.runs && doc.is_element(child) {
+            let r = l.placed[child].rect
+            if r.height > 0.0 && r.height <= most {
+                let kind = l.word(doc, child, "display")
+                if kind == "table-header-group" && found.head.is_none() { found.head = .Some(r) }
+                if kind == "table-footer-group" && found.foot.is_none() { found.foot = .Some(r) }
+            }
+        }
+        child = doc.nodes[child].next
+    }
+    if found.head.is_none() && found.foot.is_none() { return .None }
+    let start = if found.head is .Some(h) { h.y + h.height } else { place.y }
+    found.first_row = place.y + place.height
+    for node in 0..l.placed.len() {
+        if l.placed[node].run != l.runs || !doc.is_element(node) || doc.nodes[node].name != "tr" { continue }
+        let r = l.placed[node].rect
+        if r.y >= start - 0.5 && r.y + r.height < found.first_row && r.height > 0.0 { found.first_row = r.y + r.height }
+    }
+    .Some(found)
 }
 
 /// The lowest place down to `limit` that goes through none of the parts which are at most `most` high.
@@ -60,6 +122,25 @@ fn is_cut_word(word: str) -> bool { word is "always" | "page" | "left" | "right"
 pub fn Layout.begin_print(mut l: Layout, is_bare: bool) {
     l.is_bare = is_bare
     l.is_heard = true
+}
+
+/// The elements that come again on every sheet, and whether they lie below the page.
+pub fn Layout.fixed_ones(mut l: Layout, doc: cyclops.dom.Document) -> Vec<(u64, bool)> {
+    let out: Vec<(u64, bool)> = []
+    for node in 0..l.placed.len() {
+        if l.placed[node].run != l.runs || !doc.is_element(node) { continue }
+        let look = l.look(doc, node)
+        if look.outer != Outer.None && look.position == V_FIXED { out.push((node, l.word(doc, node, "z-index").starts_with("-"))) }
+    }
+    out
+}
+
+/// Paints one of them on something clear.
+pub fn Layout.paint_fixed(mut l: Layout, doc: cyclops.dom.Document, mut fonts: cyclops.paint.Fonts, node: u64, area: Rect, scale: f64) -> cyclops.paint.Canvas {
+    l.only = .Some(node)
+    let canvas = l.paint(doc, mut fonts, area, scale, cyclops.css.CLEAR)
+    l.only = .None
+    canvas
 }
 
 pub fn Layout.end_print(mut l: Layout) {

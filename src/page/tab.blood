@@ -188,6 +188,8 @@ pub struct Tab {
     /// How often scripts went to another page since a moment, to stop a page that reloads forever.
     priv own_visits: u64 = 0
     priv own_visits_since: u64 = 0
+    /// Why there is no PDF, if `picture` is empty.
+    pub paper_trouble: str = ""
     /// The picture that the command line has asked for.
     pub picture: Option<Vec<u8>> = .None
     /// PDFs that a client reads piece by piece.
@@ -705,29 +707,33 @@ pub fn Tab.want_pdf(mut tab: Tab, how: str) needs { cyclops.js.Engine } {
 
 priv fn Tab.print(mut tab: Tab, mut fonts: cyclops.paint.Fonts, about: std.json.Cursor) needs { std.sys.Fs } {
     let paper = cyclops.js.Paper {
-        width: real(about, "width"), height: real(about, "height"), place: rect_of(about), scale: real(about, "scale"), is_bare: flag(about, "isBare"), ranges: [], links: [], title: text(about, "title")
+        width: real(about, "width"), height: real(about, "height"), parts: [], is_bare: flag(about, "isBare"), links: [], title: text(about, "title")
     }
     try {
-        if about.opt_field("ranges")? is .Some(found) {
+        if about.opt_field("parts")? is .Some(found) {
             let list = found
-            while list.next_elem()? is .Some(item) { paper.ranges.push((number(item, "from"), number(item, "to"))) }
+            while list.next_elem()? is .Some(item) {
+                let from = cyclops.layout.Rect { x: real(item, "x"), y: real(item, "y"), width: real(item, "width"), height: real(item, "height") }
+                paper.parts.push(cyclops.js.Part { sheet: number(item, "sheet"), from, x: real(item, "toX"), y: real(item, "toY"), scale: real(item, "scale"), is_over: flag(item, "isOver"), node: if number(item, "node") == 0 { .None } else { .Some(number(item, "node")) } })
+            }
         }
         if about.opt_field("links")? is .Some(found) {
             let list = found
             while list.next_elem()? is .Some(item) { paper.links.push((text(item, "url"), cyclops.layout.Rect { x: real(item, "x"), y: real(item, "y"), width: real(item, "width"), height: real(item, "height") })) }
         }
     } catch { std.json.Bad { .. } => {} }
-    let file = tab.vm.print(mut fonts, paper)
     let ticket = number(about, "ticket")
+    if ticket == 0 && paper.parts.is_empty() {
+        let why = text(about, "trouble")
+        tab.paper_trouble = if why.is_empty() { "the page has no such sheet" } else { why }
+        return tab.picture = .Some([])
+    }
+    let file = tab.vm.print(mut fonts, paper)
     if ticket == 0 { return tab.picture = .Some(file) }
     if !flag(about, "isStream") { return tab.tell(.Reply { ticket, text: "{\"result\":{\"data\":\"${std.enc.base64_str(file, .Standard)}\"}}" }) }
     tab.files_made += 1
     tab.files.push((tab.files_made, file))
     tab.tell(.Reply { ticket, text: "{\"result\":{\"data\":\"\",\"stream\":\"${tab.files_made}\"}}" })
-}
-
-priv fn rect_of(about: std.json.Cursor) -> cyclops.layout.Rect {
-    cyclops.layout.Rect { x: real(about, "left"), y: real(about, "top"), width: real(about, "innerWidth"), height: real(about, "innerHeight") }
 }
 
 priv fn real(about: std.json.Cursor, name: str) -> f64 { try { about.f64_or(name, 0.0)? } catch { std.json.Bad { .. } => 0.0 } }

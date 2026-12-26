@@ -91,26 +91,146 @@ const rangesOf = (text) => {
   return out;
 };
 
+// Paper: what `@page` says about it, and what stands in its margins.
+
+const UNITS = { px: 1, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6, pt: 96 / 72, pc: 16, em: 16, rem: 16 };
+/** A length in pixels, or `undefined`. A share is one of `whole`. */
+const pixels = (text, whole) => { const m = /^([-+]?(?:\d+\.?\d*|\.\d+))([a-z]*|%)$/i.exec(text), by = m === null ? undefined : m[2] === "%" ? whole / 100 : m[2] === "" ? (+m[1] === 0 ? 1 : undefined) : UNITS[m[2].toLowerCase()]; return by === undefined ? undefined : m[1] * by; };
+const PAPERS = { a0: [841, 1189], a1: [594, 841], a2: [420, 594], a3: [297, 420], a4: [210, 297], a5: [148, 210], a6: [105, 148], b4: [250, 353], b5: [176, 250], "jis-b4": [257, 364], "jis-b5": [182, 257], letter: [215.9, 279.4], legal: [215.9, 355.6], ledger: [279.4, 431.8] };
+const SIDES = ["top", "right", "bottom", "left"];
+/** `size` as a width and a height, where 0 stands for the paper that is there, and which way it lies. */
+const sizeOf = (text) => {
+  let way, paper; const lengths = [];
+  for (const w of text.toLowerCase().split(/\s+/)) { if (w === "portrait" || w === "landscape") way = w; else if (PAPERS[w] !== undefined) paper = PAPERS[w].map((n) => n * UNITS.mm); else if (w !== "auto") { const n = pixels(w); if (!(n > 0)) return; lengths.push(n); } }
+  if (lengths.length > 0) return { width: lengths[0], height: lengths[1] ?? lengths[0] };
+  let [width, height] = paper ?? [0, 0]; if (way === "landscape") [width, height] = [height, width];
+  return { width, height, way };
+};
+/** What the rules say for the first sheet or for the others: sizes, margins as they were written, and boxes. Those with a name, `:left` and the like do not count. */
+const paperStyle = (isFirst) => {
+  const out = { size: undefined, margin: {}, boxes: new Map(), text: "" }, strong = new Set();
+  const say = (key, isStrong, set) => { if (strong.has(key) && !isStrong) return; if (isStrong) strong.add(key); set(); };
+  for (const which of isFirst ? ["", ":first"] : [""]) for (const rule of host.paperRules ?? []) {
+    if (rule.of.trim().toLowerCase() !== which) continue;
+    const [, own, rest] = host.cssRules(`a{${rule.body}}`);
+    for (const d of own.replace(/\/\*[\s\S]*?\*\//g, "").split(";")) {
+      const at = d.indexOf(":"); if (at < 0) continue;
+      const name = d.slice(0, at).trim().toLowerCase(), isStrong = /!\s*important\s*$/i.test(d), value = d.slice(at + 1).replace(/!\s*important\s*$/i, "").trim();
+      if (name === "size") { const s = sizeOf(value); if (s !== undefined) say(name, isStrong, () => { out.size = s; }); }
+      else if (name === "margin") { const v = value.split(/\s+/); if (v.length <= 4 && v.every((x) => x === "auto" || pixels(x, 1) !== undefined)) SIDES.forEach((side, i) => say(side, isStrong, () => { out.margin[side] = v[i] ?? v[i - 2] ?? v[0]; })); }
+      else if (name.startsWith("margin-") && SIDES.includes(name.slice(7)) && (value === "auto" || pixels(value, 1) !== undefined)) say(name.slice(7), isStrong, () => { out.margin[name.slice(7)] = value; });
+      else if (/^(font|color|line-height|letter-spacing)/.test(name)) out.text += `${name}:${value};`;
+    }
+    const boxes = host.cssRules(rest ?? ""); for (let i = 0; i + 1 < boxes.length; i += 3) { const name = boxes[i].trim().toLowerCase().slice(1); out.boxes.set(name, `${out.boxes.get(name) ?? ""};${boxes[i + 1]}`); }
+  }
+  return out;
+};
+/** Where a box in the margins is, and to which side its text goes. */
+const BOXES = {
+  "top-left-corner": (p) => [0, 0, p.left, p.top, "end", "center"], "top-left": (p) => [p.left, 0, p.innerWidth, p.top, "start", "center"], "top-center": (p) => [p.left, 0, p.innerWidth, p.top, "center", "center"], "top-right": (p) => [p.left, 0, p.innerWidth, p.top, "end", "center"], "top-right-corner": (p) => [p.width - p.right, 0, p.right, p.top, "start", "center"],
+  "left-top": (p) => [0, p.top, p.left, p.innerHeight, "center", "start"], "left-middle": (p) => [0, p.top, p.left, p.innerHeight, "center", "center"], "left-bottom": (p) => [0, p.top, p.left, p.innerHeight, "center", "end"], "right-top": (p) => [p.width - p.right, p.top, p.right, p.innerHeight, "center", "start"], "right-middle": (p) => [p.width - p.right, p.top, p.right, p.innerHeight, "center", "center"], "right-bottom": (p) => [p.width - p.right, p.top, p.right, p.innerHeight, "center", "end"],
+  "bottom-left-corner": (p) => [0, p.height - p.bottom, p.left, p.bottom, "end", "center"], "bottom-left": (p) => [p.left, p.height - p.bottom, p.innerWidth, p.bottom, "start", "center"], "bottom-center": (p) => [p.left, p.height - p.bottom, p.innerWidth, p.bottom, "center", "center"], "bottom-right": (p) => [p.left, p.height - p.bottom, p.innerWidth, p.bottom, "end", "center"], "bottom-right-corner": (p) => [p.width - p.right, p.height - p.bottom, p.right, p.bottom, "start", "center"],
+};
+/** The text of such a box, or nothing if it has none: strings and counters. */
+const contentOf = (css, page, pages) => {
+  const value = [...css.matchAll(/(?:^|;)\s*content\s*:((?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;"'])*)/gi)].at(-1)?.[1].replace(/!\s*important\s*$/i, "").trim(); if (value === undefined || /^(none|normal)$/i.test(value)) return;
+  let out = "", rest = value;
+  while (rest !== "") {
+    const m = /^(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|counter\(\s*(pages?)\s*(?:,\s*decimal\s*)?\))\s*/i.exec(rest); if (m === null) return;
+    out += m[3] !== undefined ? (m[3].toLowerCase() === "page" ? page : pages) : (m[1] ?? m[2]).replace(/\\([0-9a-f]{1,6})\s?|\\([\s\S])/gi, (_, hex, c) => hex ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff) || 0xfffd) : c === "\n" ? "" : c);
+    rest = rest.slice(m[0].length);
+  }
+  return out;
+};
+const DEFAULT_HEADER = `<div style="box-sizing:border-box;width:100%;display:flex;font:8pt serif;padding:0 24pt"><span class="date" style="flex:1"></span><span class="title"></span><span style="flex:1"></span></div>`;
+const DEFAULT_FOOTER = `<div style="box-sizing:border-box;width:100%;display:flex;font:8pt serif;padding:0 24pt"><span class="url" style="flex:1"></span><span><span class="pageNumber"></span>/<span class="totalPages"></span></span></div>`;
+/** Puts what stands in the margins below the page, sheet by sheet, where it is painted from. Answers the element, or nothing if there is none. */
+const marginalia = (want, sheets, papers, below) => {
+  const hasTemplates = want.displayHeaderFooter === true; if (!hasTemplates && papers.every((p) => p.boxes.size === 0)) return;
+  const holder = document.createElement("div"), root = holder.attachShadow({ mode: "closed" }), from = window.getComputedStyle(document.documentElement);
+  holder.setAttribute("style", `all:initial!important;display:block!important;position:absolute!important;left:0!important;top:${below}px!important;width:${papers[0].width}px!important;height:${sheets.length * papers[0].height}px!important`);
+  const now = new window.Date(), date = `${now.toLocaleDateString("en-US", { year: "2-digit", month: "numeric", day: "numeric" })}, ${now.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+  const texts = { date, title: document.title, url: window.location.href, totalPages: String(sheets.length) };
+  const make = (css, where) => { const e = document.createElement("div"); e.setAttribute("style", css); where.append(e); return e; };
+  sheets.forEach((s, i) => {
+    if (!s.isWanted) return;
+    const p = papers[Math.min(i, 1)], sheet = make(`position:absolute;overflow:hidden;left:0;top:${i * p.height}px;width:${p.width}px;height:${p.height}px`, root);
+    if (hasTemplates) for (const [own, usual, edge] of [[want.headerTemplate, DEFAULT_HEADER, "top"], [want.footerTemplate, DEFAULT_FOOTER, "bottom"]]) {
+      if (!own && [...p.boxes.keys()].some((k) => k.startsWith(edge))) continue;
+      const e = make(`position:absolute;display:flex;left:0;width:100%;${edge}:0;padding-${edge}:20px;font-size:1px`, sheet); e.innerHTML = own || usual;
+      for (const [name, text] of Object.entries({ ...texts, pageNumber: String(i + 1) })) for (const x of e.querySelectorAll(`.${name}`)) x.textContent = text;
+    }
+    for (const [name, css] of p.boxes) {
+      const text = contentOf(css, i + 1, sheets.length), place = BOXES[name]?.(p); if (text === undefined || place === undefined || !(place[2] > 0 && place[3] > 0)) continue;
+      const [x, y, width, height, across, down] = place, align = /(?:^|;)\s*text-align\s*:\s*(left|start|center|right|end)/i.exec(css)?.[1].toLowerCase(), upright = /(?:^|;)\s*vertical-align\s*:\s*(top|middle|bottom)/i.exec(css)?.[1].toLowerCase();
+      const e = make(`position:absolute;box-sizing:border-box;display:flex;white-space:pre-wrap;left:${x}px;top:${y}px;width:${width}px;height:${height}px;justify-content:${{ left: "start", right: "end" }[align] ?? align ?? across};align-items:${{ top: "start", middle: "center", bottom: "end" }[upright] ?? down}`, sheet);
+      const inner = document.createElement("div"); inner.setAttribute("style", `font-family:${from.fontFamily};font-size:${from.fontSize};color:${from.color};${p.text}${want.printBackground ? "print-color-adjust:exact;" : ""}${css.replace(/(^|;)\s*(content|width|height|vertical-align)\s*:(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^;"'])*/gi, "$1")}`); inner.textContent = text; e.append(inner);
+    }
+  });
+  document.documentElement.append(holder);
+  return holder;
+};
+
 /** `want` is what `Page.printToPDF` takes: lengths in inches. Answers what is wrong with it. */
 host.printPage = (want, ticket) => {
   const inches = (v, usual) => (typeof v === "number" ? v : usual) * 96, ranges = rangesOf(want.pageRanges ?? "");
-  let width = inches(want.paperWidth, 8.5), height = inches(want.paperHeight, 11); if (want.landscape) [width, height] = [height, width];
-  const top = inches(want.marginTop, 0.4), left = inches(want.marginLeft, 0.4), innerWidth = width - left - inches(want.marginRight, 0.4), innerHeight = height - top - inches(want.marginBottom, 0.4);
-  if (!(top >= 0 && left >= 0 && innerWidth >= 1 && innerHeight >= 1 && width <= 20000 && height <= 20000)) return "invalid print parameters: content area is empty";
-  if (ranges === undefined) return "Page range syntax error";
   const { width: oldWidth, height: oldHeight, print } = host.view; let scale = want.scale ?? 1;
+  const turnBack = () => host.setView({ width: oldWidth, height: oldHeight, print });
+  let width = inches(want.paperWidth, 8.5), height = inches(want.paperHeight, 11);
+  // The rules are those for paper, and may be other ones there.
+  host.setView({ width: oldWidth, height: oldHeight, print: true }); host.pageSize();
+  const styles = [paperStyle(true), paperStyle(false)], size = styles[1].size;
+  const turned = () => { [width, height] = [height, width]; };
+  let onWidth, onHeight, shrink = 1, offX = 0, offY = 0;
+  if (size?.width > 0) {
+    onWidth = size.width; onHeight = size.height;
+    if (want.preferCSSPageSize) { width = onWidth; height = onHeight; }
+    else { if (onWidth !== onHeight && onWidth > onHeight !== width > height) turned(); shrink = Math.min(1, width / onWidth, height / onHeight); offX = (width - onWidth * shrink) / 2; offY = (height - onHeight * shrink) / 2; }
+  } else { if (size?.way === undefined ? want.landscape : size.way === "landscape" !== width > height) turned(); onWidth = width; onHeight = height; }
+  const usual = 1 / 2.54, papers = styles.map((s) => {
+    const side = (name, given) => { const v = s.margin[name]; return v === undefined || v === "auto" ? inches(given, usual) : pixels(v, name === "top" || name === "bottom" ? onHeight : onWidth); };
+    const p = { top: side("top", want.marginTop), right: side("right", want.marginRight), bottom: side("bottom", want.marginBottom), left: side("left", want.marginLeft), width: onWidth, height: onHeight, boxes: s.boxes, text: s.text };
+    p.innerWidth = p.width - p.left - p.right; p.innerHeight = p.height - p.top - p.bottom;
+    // What stands in the margins goes on the paper as it is, even if the page had to shrink for that.
+    p.sheet = { ...p, width, height, innerWidth: width - p.left - p.right, innerHeight: height - p.top - p.bottom }; return p;
+  });
+  const [first, other] = papers;
+  if (!(papers.every((p) => p.top >= 0 && p.left >= 0 && p.innerWidth >= 1 && p.innerHeight >= 1) && width <= 20000 && height <= 20000)) { turnBack(); return "invalid print parameters: content area is empty"; }
+  if (ranges === undefined) { turnBack(); return "Page range syntax error"; }
+  const { innerWidth, innerHeight } = other;
   const fit = () => { host.setView({ width: innerWidth / scale, height: innerHeight / scale, print: true }); return host.pageSize().width * scale / innerWidth; };
   host.fire(window, "beforeprint", {});
   // What is too wide for the paper gets smaller, within reason.
   const over = fit(); if (over > 1.001) { scale /= Math.min(over, 2); fit(); }
-  gather({ x: 0, y: 0, width: innerWidth / scale, height: host.pageSize().height }, scale * 2, PATIENCE, () => {
-    host.pageSize(); host.askStyle(host.wantedImages);
+  const bring = (then) => gather({ x: 0, y: 0, width: innerWidth / scale, height: host.pageSize().height }, scale * 2, PATIENCE, () => { host.pageSize(); host.askStyle(host.wantedImages); then(); });
+  bring(() => {
+    const flat = host.sheetsOf(document, first.innerHeight / scale, innerHeight / scale), sheets = [];
+    for (let i = 0; i < flat.length; i += 6) { const n = i / 6 + 1; sheets.push({ top: flat[i], low: flat[i + 1], headY: flat[i + 2], head: flat[i + 3], footY: flat[i + 4], foot: flat[i + 5], isWanted: ranges.length === 0 || ranges.some((r) => n >= r.from && n <= r.to) }); }
     const links = []; for (const e of host.query(document, "a[href]", true)) { const b = host.boxAt(e), url = e.href; if (b !== undefined && b[2] > 0 && b[3] > 0 && /^(https?|mailto|tel):/.test(url)) links.push({ url, x: b[0], y: b[1], width: b[2], height: b[3] }); }
-    ask("print", { width, height, left, top, innerWidth, innerHeight, scale, isBare: !want.printBackground, ranges, links, title: document.title, isStream: want.transferMode === "ReturnAsStream", ticket }, undefined, () => {
-      host.setView({ width: oldWidth, height: oldHeight, print }); host.fire(window, "afterprint", {});
-    });
+    const holder = marginalia(want, sheets, papers.map((p) => p.sheet), host.pageSize().height + 100);
+    const send = () => {
+      const wide = innerWidth / scale, parts = [], still = host.fixedOnes(document), { x: scrollX, y: scrollY } = host.scroll, corner = holder === undefined ? undefined : host.boxAt(holder);
+      sheets.forEach((s, i) => {
+        if (!s.isWanted) return;
+        const p = papers[Math.min(i, 1)], add = (y, tall, toY) => parts.push({ sheet: i, x: 0, y, width: wide, height: tall, toX: offX + p.left * shrink, toY: offY + toY * shrink, scale: scale * shrink });
+        // What is fixed stands at the same place of every sheet.
+        const fix = (isBelow) => { for (let k = 0; k < still.length; k += 2) if (still[k + 1] === isBelow) parts.push({ sheet: i, node: still[k], x: scrollX, y: scrollY, width: wide, height: p.innerHeight / scale, toX: offX + p.left * shrink, toY: offY + p.top * shrink, scale: scale * shrink }); };
+        fix(true);
+        if (s.head > 0) add(s.headY, s.head, p.top);
+        add(s.top, Math.min(s.low - s.top, p.innerHeight / scale), p.top + s.head * scale);
+        if (s.foot > 0) add(s.footY, s.foot, p.top + (s.head + s.low - s.top) * scale);
+        fix(false);
+        if (corner !== undefined) parts.push({ sheet: i, x: corner[0], y: corner[1] + i * height, width, height, toX: 0, toY: 0, scale: 1, isOver: true });
+      });
+      ask("print", { width, height, parts, isBare: !want.printBackground, links, title: document.title, isStream: want.transferMode === "ReturnAsStream", ticket }, undefined, () => { holder?.remove(); turnBack(); host.fire(window, "afterprint", {}); });
+    };
+    // Pictures in the margins are brought like those of the page.
+    if (holder === undefined) send(); else bring(send);
   });
 };
-host.setHook("pdf", (json) => { host.printPage(JSON.parse(json), 0); });
+host.setHook("pdf", (json) => {
+  let trouble; try { trouble = host.printPage({ printBackground: true, preferCSSPageSize: true, ...JSON.parse(json) }, 0); } catch { trouble = "the options for the PDF are no JSON"; }
+  if (trouble !== undefined) ask("print", { trouble, ticket: 0 });
+});
 host.setHook("picture", (json) => { host.takePicture(JSON.parse(json), 0); });
 })

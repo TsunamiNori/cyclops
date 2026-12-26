@@ -72,6 +72,15 @@ for (let end = false; !end;) { const r = await q.send("IO.read", { handle: strea
 await q.send("IO.close", { handle: stream });
 const second = read(Buffer.concat(parts));
 check("some sheets, with backgrounds, in pieces", [second.sheets.map((s) => s.words[0]), pixel(second.sheets[1], 600, 300)], [["line 7", "kept"], "ff0000"]);
+// Paper as Chrome 159 does it. Every sheet as its size and its words.
+const printed = async (html, want = {}) => { const d = await c.page(`${at}/paper`); await until(() => d.run("document.readyState === 'complete'"), "the page"); await d.send("Page.setDocumentContent", { frameId: (await d.send("Page.getFrameTree")).frameTree.frame.id, html }); const r = read(Buffer.from((await d.send("Page.printToPDF", want)).data, "base64")); await c.send("Target.closeTarget", { targetId: d.targetId }); return r.sheets; };
+const A = "<style>@page{size:A5 landscape;margin:10mm;@bottom-center{content:'Trang ' counter(page) ' / ' counter(pages)}}@page :first{@bottom-center{content:none}}</style><p>one<p style='break-before:page'>two";
+check("the size and the margins that a page asks for", (await printed(A, { preferCSSPageSize: true })).map((s) => [s.box, s.words.join("|")]), [["0 0 595.28 419.53", "one"], ["0 0 595.28 419.53", "two|Trang 2 / 2"]]);
+check("without asking for it the paper only turns", (await printed(A)).map((s) => s.box), ["0 0 792.00 612.00", "0 0 792.00 612.00"]);
+const T = `<title>Hoá đơn</title><style>*{margin:0}td,th{height:40px;padding:0}</style><table><thead><tr><th>Head<tbody>${"<tr><td>row".repeat(20)}<tfoot><tr><td>Foot</table><b style="position:fixed;top:0;right:0">Mark</b>`, no = { paperWidth: 4, paperHeight: 4, marginTop: 0, marginLeft: 0, marginRight: 0, marginBottom: 0 }, count = (s, w) => s.words.filter((x) => x === w).length;
+check("a table has its heading and its foot on every sheet, and what is fixed is there too", (await printed(T, no)).map((s) => [count(s, "Head"), count(s, "row"), count(s, "Foot"), count(s, "Mark")]), [[1, 7, 1, 1], [1, 7, 1, 1], [1, 6, 1, 1]]);
+const [H] = await printed("<title>Hoá đơn</title><body><i id=x>x</i><script>new MutationObserver(() => document.title = 'seen').observe(document.documentElement, { childList: true })</script>", { displayHeaderFooter: true, headerTemplate: "<b style='font-size:10px'><span class=title></span></b>", footerTemplate: "<b style='font-size:10px'><span class=pageNumber></span> of <span class=totalPages></span></b>" });
+check("templates for the margins", H.words.join("|"), "x|Hoá đơn|1|of|1");
 check("the page afterwards", await q.run("[told.join(), innerWidth, matchMedia('print').matches]"), ["before,after,1280,before,after,1280", 1280, false]);
 check("wrong wishes", [(await q.raw("Page.printToPDF", { pageRanges: "3-1" })).error?.message, (await q.raw("Page.printToPDF", { marginLeft: 9 })).error?.message, (await q.raw("IO.read", { handle: stream })).error?.message], ["Page range syntax error", "invalid print parameters: content area is empty", "Invalid stream handle"]);
 

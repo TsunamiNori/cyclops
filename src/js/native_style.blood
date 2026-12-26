@@ -5,7 +5,7 @@
 namespace cyclops.js
 
 @derive(Copy, Eq)
-enum StyleFn { OpenLayout, DropLayout, LetterIn, MovingAt, WasSeen, StartIndex, AddCondition, AddRule, AddFrames, SetBlock, SetShadow, Value, FontSize, LengthIn, Run, BoxAt, SpotsAt, HitAt, SeenAt, UnmovedAt, StuckBy, ContentOf, SetScrolled, SetImage, WantedImages, AddPhoto, PhotoSize, ShowPhoto, PageExtent, ExtentAt, ShapeAt, Along, Inherits, Initial, AddFont, RenameFont, DropFont, GiveFont, MissingFonts, FontsFor }
+enum StyleFn { OpenLayout, DropLayout, LetterIn, MovingAt, WasSeen, StartIndex, AddCondition, AddRule, AddFrames, SetBlock, SetShadow, Value, FontSize, LengthIn, Run, BoxAt, SpotsAt, HitAt, SeenAt, UnmovedAt, StuckBy, ContentOf, SetScrolled, SetImage, WantedImages, AddPhoto, PhotoSize, ShowPhoto, PageExtent, ExtentAt, ShapeAt, Along, Inherits, Initial, AddFont, RenameFont, DropFont, GiveFont, MissingFonts, FontsFor, Sheets, FixedOnes }
 
 fn style_table() -> Vec<(str, StyleFn)> {
     [
@@ -13,7 +13,7 @@ fn style_table() -> Vec<(str, StyleFn)> {
         ("runLayout", .Run), ("boxAt", .BoxAt), ("spotsAt", .SpotsAt), ("hitAt", .HitAt), ("seenAt", .SeenAt), ("unmovedAt", .UnmovedAt), ("stuckBy", .StuckBy), ("contentAt", .ContentOf), ("setScrolled", .SetScrolled), ("setImage", .SetImage)
         ("wantedImages", .WantedImages), ("addPhoto", .AddPhoto), ("photoSize", .PhotoSize), ("showPhoto", .ShowPhoto), ("pageExtent", .PageExtent), ("extentAt", .ExtentAt), ("shapeAt", .ShapeAt), ("along", .Along)
         ("isInherited", .Inherits), ("initialOf", .Initial), ("letterIn", .LetterIn), ("movingAt", .MovingAt), ("wasSeen", .WasSeen)
-        ("addFont", .AddFont), ("renameFont", .RenameFont), ("dropFont", .DropFont), ("giveFont", .GiveFont), ("missingFonts", .MissingFonts), ("fontsFor", .FontsFor)
+        ("addFont", .AddFont), ("renameFont", .RenameFont), ("dropFont", .DropFont), ("giveFont", .GiveFont), ("missingFonts", .MissingFonts), ("fontsFor", .FontsFor), ("sheetsOf", .Sheets), ("fixedOnes", .FixedOnes)
     ]
 }
 
@@ -302,6 +302,24 @@ fn Vm.do_style(mut vm: Vm, f: StyleFn, args: Args) -> Value needs { Engine } fai
             let r = cyclops.layout.Rect { x: vm.to_number(b)?, y: vm.to_number(c)?, width: vm.to_number(d)?, height: vm.to_number(vm.arg(args, 4))? }
             let seen = vm.layout.seen(vm.document, node, r)
             vm.array([.Number(seen.x), .Number(seen.y), .Number(seen.width), .Number(seen.height)])
+        },
+        // the page: which elements are fixed, as numbers, and whether each lies below the page
+        .FixedOnes => {
+            let out: Vec<Value> = []
+            for one in vm.layout.fixed_ones(vm.document) {
+                out.push(.Number(one.0.to_f64()))
+                out.push(.Bool(one.1))
+            }
+            vm.array(out)
+        },
+        // the page, how high the first sheet is and the others: six numbers for each sheet
+        .Sheets => {
+            let out: Vec<Value> = []
+            for s in vm.layout.sheets(vm.document, vm.to_number(b)?, vm.to_number(c)?) {
+                for n in [s.top, s.low] { out.push(.Number(n)) }
+                for again in [s.head, s.foot] { let r = again ?? cyclops.layout.Rect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }; out.push(.Number(r.y)); out.push(.Number(r.height)) }
+            }
+            vm.array(out)
         },
         .UnmovedAt => {
             let at = vm.layout.unmoved(vm.document, node, (vm.to_number(b)?, vm.to_number(c)?))
