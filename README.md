@@ -80,7 +80,7 @@ It opens no port. Pages read no files unless `--files DIR` names a folder, and `
 
 ### Pictures and PDFs over HTTP
 
-`cyclops api` answers with a picture, a PDF or the text of a page, much like the screenshot services do. It is not in a release yet; [build it](CONTRIBUTING.md#building) to try it.
+`cyclops api` answers with a picture, a PDF or the text of a page, much like the screenshot services do. It needs version 0.8.0 or newer.
 
 ```sh
 cyclops api --port 9223                                   # on 127.0.0.1
