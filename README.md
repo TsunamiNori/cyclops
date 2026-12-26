@@ -100,7 +100,7 @@ curl -o invoice.pdf http://127.0.0.1:9223/take -H 'Content-Type: application/jso
 | `delay`, `timeout` | Seconds to wait before the picture (up to 30), and for everything (up to 90) |
 | `access_key` | The key, if there is one. The header `X-Access-Key` works too |
 
-Every request gets a process of its own. `--jobs N` says how many run at once, 4 by default. To listen anywhere but on your own machine it wants a key, in the environment variable `CYCLOPS_ACCESS_KEY`. Addresses in private networks are refused unless you add `--allow-private-networks`. There is no cache, no queue and no blocking of ads or cookie banners.
+Every request gets a process of its own. `--jobs N` says how many run at once, 4 by default. A picture may have 40 million pixels, a text 20 MB. The memory of a page has no limit of its own yet, so give the server a container with one if strangers may ask. To listen anywhere but on your own machine it wants a key, in the environment variable `CYCLOPS_ACCESS_KEY`. Addresses in private networks are refused unless you add `--allow-private-networks`. There is no cache, no queue and no blocking of ads or cookie banners.
 
 ### Drive it with Puppeteer or Playwright
 

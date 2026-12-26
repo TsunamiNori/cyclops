@@ -9,8 +9,16 @@ priv const MAX_HTML: u64 = 10_000_000
 /// How long a client may take to ask, and to read the answer.
 priv const ASKING_NS: u64 = 10_000_000_000
 priv const TAKING_NS: u64 = 60_000_000_000
+/// How long a client may take nothing at all of its answer.
+priv const STUCK_NS: u64 = 5_000_000_000
+/// How long a question waits for one of the browsers.
+priv const QUEUE_NS: u64 = 30_000_000_000
+/// How many clients are attended to beside those whose page is being made.
+priv const WAITING: u64 = 64
+priv const MOST_PIXELS: u64 = 40_000_000
+priv const MOST_TEXT: u64 = 20_000_000
 
-priv struct Shop { program: str, key: str, folder: str, is_walled: bool, passed_on: Vec<str> }
+priv struct Shop { program: str, key: str, folder: str, is_walled: bool, passed_on: Vec<str>, env: Vec<str>, browsers: std.sync.Semaphore }
 
 /// What goes back to the client.
 priv struct Reply { status: str, type: str, body: Vec<u8> }
@@ -74,11 +82,15 @@ priv fn hand_out(fd: std.os.Fd, reply: Reply, has_body: bool) needs { std.sys.Ne
     out.push_bytes(std.bytes.of_str("HTTP/1.1 ${reply.status}\r\nContent-Type: ${reply.type}\r\nContent-Length: ${reply.body.len()}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"))
     if has_body { out.push_bytes(reply.body[..]) }
     let (sent, until) = (0u64, std.sys.Clock.now() + TAKING_NS)
+    let moved_at = std.sys.Clock.now()
     while sent < out.len() {
         let went: Result<u64, std.sys.IoError> = try std.sys.Net.send_from(fd, out, sent)
         match went {
-            .Ok(count) => sent += count,
-            .Err(e) => if !(e.kind is .WouldBlock) || !may_wait(until) { return },
+            .Ok(count) => {
+                sent += count
+                moved_at = std.sys.Clock.now()
+            },
+            .Err(e) => if !(e.kind is .WouldBlock) || !may_wait(std.num.min(until, moved_at + STUCK_NS)) { return },
         }
     }
 }
@@ -171,11 +183,18 @@ priv fn take(asked: Vec<(str, str)>, shop: Shop) -> Reply needs { std.sys.Clock,
         "png" => "image/png", "jpg" => "image/jpeg", "pdf" => "application/pdf", "html" => "text/html; charset=utf-8", "markdown" => "text/markdown; charset=utf-8",
         _ => return wrong("format is png, jpg, pdf, html or markdown"),
     }
+    if width * height * scale * scale > MOST_PIXELS { return wrong("the picture would have more than 40 million pixels") }
     if url.is_empty() == html.is_empty() { return wrong("give either url or html") }
     let small = cyclops.html.lower(url)
     // No file: or data: address, and nothing that the command line would take for an option.
     if !url.is_empty() && !(small.starts_with("http://") || small.starts_with("https://")) { return wrong("url has to begin with http:// or https://") }
     let .Some(name) = cyclops.cdp.new_key() else { return refusal("500 Internal Server Error", "internal_error", "there is nothing to make a name from") }
+    // Clients that are slow to ask or to read hold no browser, only those whose page is being made.
+    let until = std.sys.Clock.now() + QUEUE_NS
+    while !std.sync.Semaphore.try_acquire_one(shop.browsers) {
+        if !may_wait(until) { return refusal("503 Service Unavailable", "too_many_requests", "all browsers are busy") }
+    }
+    defer std.sync.Semaphore.release(shop.browsers, 1)
     let folder = "${shop.folder}/${name}"
     let made: Result<(), std.sys.IoError> = try std.sys.Fs.create_dir_mode(folder, 0o700)
     if made.is_err() { return refusal("500 Internal Server Error", "internal_error", "there is no place for the picture") }
@@ -205,26 +224,28 @@ priv fn work(url: str, html: str, format: str, type: str, size: str, is_full: bo
     if is_full && !is_text && format != "pdf" { std.sys.arg(mut command, "--full") }
     // It ends by itself at the limit. If it does not, it is ended.
     std.sys.timeout(mut command, (limit + 15) * 1_000_000_000)
-    let ran: Result<std.sys.Output, std.sys.IoError> = try std.sys.Process.run_status(command)
+    command.env = .Some(shop.env.clone())
+    let ran: Result<std.sys.BytesOutput, std.sys.IoError> = try std.sys.run_bytes(command, MOST_TEXT)
     let .Ok(out) = ran else { return refusal("500 Internal Server Error", "internal_error", "the browser did not start") }
     if out.timed_out { return refusal("504 Gateway Timeout", "timeout_error", "the page took too long") }
+    if out.truncated { return refusal("500 Internal Server Error", "internal_error", "the page has more than 20 MB of text") }
     if !(out.status is .Code { code: 0 }) {
-        let why = out.stderr.trim().clone()
+        let why = std.text.from_utf8_lossy(out.stderr[..]).trim().clone()
         let at = why.find("net::") ?? return refusal("500 Internal Server Error", "internal_error", "the page could not be drawn")
         let error = why[at..why.len()].clone()
         let name = error[0..error.find("\n") ?? error.len()].clone()
         if name == "net::ERR_TIMED_OUT" { return refusal("504 Gateway Timeout", "timeout_error", name) }
         return refusal("502 Bad Gateway", "host_returned_error", name)
     }
-    if is_text { return Reply { status: "200 OK", type: type.clone(), body: bytes_of(out.stdout) } }
+    if is_text { return Reply { status: "200 OK", type: type.clone(), body: out.stdout.clone() } }
     let read: Result<Vec<u8>, std.sys.IoError> = try std.sys.Fs.read(file)
     let body = read.ok() ?? []
     if body.is_empty() { return refusal("500 Internal Server Error", "internal_error", "the page could not be drawn") }
     Reply { status: "200 OK", type: type.clone(), body }
 }
 
-/// Takes one client after the other. Several of these run at the same time, and who finds all of them
-/// busy waits in the queue of the system.
+/// Takes one client after the other. Many of these run at the same time, and who finds all of them busy
+/// waits in the queue of the system.
 priv fn attend_all(listener: std.os.Fd, shop: Shop) needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Process } {
     while !shop.program.is_empty() {
         let got: Result<std.os.Fd, std.sys.IoError> = try std.sys.Net.accept(listener)
@@ -261,14 +282,20 @@ fn serve_pictures(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.
     try {
         let folder = "${std.os.env("TMPDIR") ?? "/tmp"}/cyclops-api-${cyclops.cdp.new_key() ?? ""}".replace("//", "/")
         std.sys.Fs.create_dir_mode(folder, 0o700)?
-        let shop = Shop { program: std.sys.Process.self_path()?, key, folder, is_walled: !args.contains("--allow-private-networks"), passed_on }
+        // The process that runs strange pages has no business with the key.
+        let env: Vec<str> = []
+        for name in ["PATH", "HOME", "TMPDIR", "LANG", "TZ", "http_proxy", "https_proxy", "all_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR"] {
+            let value = std.os.env(name) ?? ""
+            if !value.is_empty() { env.push("${name}=${value}") }
+        }
+        let shop = Shop { program: std.sys.Process.self_path()?, key, folder, is_walled: !args.contains("--allow-private-networks"), passed_on, env, browsers: std.sync.Semaphore.new(jobs) }
         let address = std.sys.SocketAddr.parse_ip(host, port.to_u16())?
         let listener = std.sys.Net.listen(address, std.sys.ListenOptions {})?
         defer std.sys.Net.close_quiet(move listener)
         std.sys.Stdio.eprintln("Listening on http://${host}:${std.sys.Net.local_port(listener)?}/take")
         scope {
             let hands: Vec<std.tasks.Task<(), std.tasks.NoError>> = std.Vec.new_linear()
-            for _ in 0..jobs { hands.push_linear(fork { attend_all(listener, shop) }) }
+            for _ in 0..jobs + WAITING { hands.push_linear(fork { attend_all(listener, shop) }) }
             std.Vec.drain_with(move hands) { move t => std.tasks.Task.join_ok(move t) }
         }
         0

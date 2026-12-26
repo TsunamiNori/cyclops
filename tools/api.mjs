@@ -1,7 +1,7 @@
 // Pictures and PDFs over HTTP: what `cyclops api` answers, and what it refuses.
 //
 //   CYCLOPS=./cyclops node tools/api.mjs
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
@@ -54,6 +54,13 @@ try {
   for (let i = 0; i < 6; i++) { const s = connect(open.port, "127.0.0.1", () => { s.write("GET /take?url="); setTimeout(() => s.destroy(), 50); }); s.on("error", () => {}); }
   const loop = at({ url: `${page}/loop`, timeout: 1 }); is("after bad clients", (await at({ url: page, format: "markdown" })).status, 200); is("a page without end is given up", (await loop).status < 600, true);
   is("too large a body", (await ask(open.port, "/take", { method: "POST", headers: { "content-length": 99_999_999 } })).status, 413);
+  // More of them than there are browsers: some never finish asking, some never read what they asked for.
+  const idle = Array.from({ length: 12 }, (_, i) => { const s = connect(open.port, "127.0.0.1"); s.on("error", () => {}); s.pause(); const body = JSON.stringify({ html: "<script>document.write('y'.repeat(8e6))</script>", format: "html" }); s.write(i < 8 ? "GET /health HTTP/1.1\r\n" : `POST /take HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: ${body.length}\r\n\r\n${body}`); return s; });
+  await new Promise((r) => setTimeout(r, 1500)); const since = Date.now(); is("silent clients hold no browser", [(await at({ url: page, format: "markdown" })).status, Date.now() - since < 3000], [200, true]); for (const s of idle) s.destroy();
+  is("a picture that is too large", (await at({ url: page, viewport_width: 4000, viewport_height: 4000, device_scale_factor: 3 })).status, 400);
+  is("a text that is too long", (await post({ html: "<script>document.write('y'.repeat(3e7))</script>", format: "html" })).body.toString().includes("20 MB"), true);
+  const slow = ask(locked.port, query({ url: `${page}/never`, timeout: 2 }), { headers: { "x-access-key": "k3y" } }); await new Promise((r) => setTimeout(r, 700));
+  const seen = execFileSync("ps", ["axeww", "-o", "command"], { encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").filter((l) => l.includes(" fetch ") && l.includes(`${page}/never`)); is("the browser does not know the key", [seen.length > 0, seen.some((l) => l.includes("CYCLOPS_ACCESS_KEY="))], [true, false]); await slow;
   const left = readdirSync(folder, { recursive: true }).filter((n) => /out\.|page\.html/.test(n)); is("nothing stays on the disk", left, []);
   is("others need a key", await start(["--host", "0.0.0.0"], { CYCLOPS_ACCESS_KEY: "" }).then((s) => (s.p.kill(), "started"), (e) => e.code), 2);
 } finally { for (const s of [open, walled, locked]) { s.p.removeAllListeners("exit"); s.p.kill(); } site.closeAllConnections(); site.close(); }
