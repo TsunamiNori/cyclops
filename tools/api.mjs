@@ -61,6 +61,13 @@ try {
   is("a text that is too long", (await post({ html: "<script>document.write('y'.repeat(3e7))</script>", format: "html" })).body.toString().includes("20 MB"), true);
   const slow = ask(locked.port, query({ url: `${page}/never`, timeout: 2 }), { headers: { "x-access-key": "k3y" } }); await new Promise((r) => setTimeout(r, 700));
   const seen = execFileSync("ps", ["axeww", "-o", "command"], { encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").filter((l) => l.includes(" fetch ") && l.includes(`${page}/never`)); is("the browser does not know the key", [seen.length > 0, seen.some((l) => l.includes("CYCLOPS_ACCESS_KEY="))], [true, false]); await slow;
+  // Without a limit this page takes gigabytes.
+  const small = await start(["--max-memory", "300", "--allow-private-networks"]); const hog = await ask(small.port, "/take", { method: "POST", body: JSON.stringify({ html: "<script>const a=[];for(;;)a.push({x:a.length,s:'abc'+a.length})</script>", timeout: 20 }) }); is("a page that wants all the memory", [hog.status, hog.code], [500, "out_of_memory"]);
+  // Whoever ends the server, politely or not, ends its browsers.
+  const browsers = () => execFileSync("ps", ["axww", "-o", "command"], { encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").filter((l) => l.includes(" fetch ") && l.includes(`${page}/never`)).length, folders = (s) => readdirSync(folder).filter((n) => n.startsWith(`cyclops-api-${s.p.pid}-`)).length, rest = (ms) => new Promise((r) => setTimeout(r, ms));
+  const rude = await start(["--allow-private-networks"]); for (const s of [small, rude]) { s.p.removeAllListeners("exit"); ask(s.port, query({ url: `${page}/never`, timeout: 30 })).catch(() => {}); } await rest(700);
+  const before = [browsers(), folders(small), folders(rude)]; small.p.kill("SIGTERM"); rude.p.kill("SIGKILL"); await rest(500); is("the browsers end with their server", [before, browsers(), folders(small)], [[2, 1, 1], 0, 0]);
+  const next = await start([]); is("what a dead server left is swept", folders(rude), 0); next.p.removeAllListeners("exit"); next.p.kill();
   const left = readdirSync(folder, { recursive: true }).filter((n) => /out\.|page\.html/.test(n)); is("nothing stays on the disk", left, []);
   is("others need a key", await start(["--host", "0.0.0.0"], { CYCLOPS_ACCESS_KEY: "" }).then((s) => (s.p.kill(), "started"), (e) => e.code), 2);
 } finally { for (const s of [open, walled, locked]) { s.p.removeAllListeners("exit"); s.p.kill(); } site.closeAllConnections(); site.close(); }

@@ -18,7 +18,9 @@ priv const WAITING: u64 = 64
 priv const MOST_PIXELS: u64 = 40_000_000
 priv const MOST_TEXT: u64 = 20_000_000
 
-priv struct Shop { program: str, key: str, folder: str, is_walled: bool, passed_on: Vec<str>, env: Vec<str>, browsers: std.sync.Semaphore }
+priv const FOLDER: str = "cyclops-api-"
+
+priv struct Shop { program: str, key: str, folder: str, is_walled: bool, passed_on: Vec<str>, env: Vec<str>, browsers: std.sync.Semaphore, most_memory: u64 }
 
 /// What goes back to the client.
 priv struct Reply { status: str, type: str, body: Vec<u8> }
@@ -217,6 +219,7 @@ priv fn work(url: str, html: str, format: str, type: str, size: str, is_full: bo
     // The page may see its own folder and no other file.
     if url.is_empty() { for a in ["--files".clone(), folder.clone()] { std.sys.arg(mut command, a) } }
     for a in ["--size", size.clone(), "--timeout", "${limit * 1000}", "--wait", "${delay * 1000 + 1000}"] { std.sys.arg(mut command, a) }
+    for a in ["--max-memory", "${shop.most_memory}", "--parent", "${std.sys.Process.pid()}"] { std.sys.arg(mut command, a) }
     if shop.is_walled { std.sys.arg(mut command, "--block-private-networks") }
     for a in shop.passed_on { std.sys.arg(mut command, a) }
     let is_text = format is "html" | "markdown"
@@ -229,6 +232,7 @@ priv fn work(url: str, html: str, format: str, type: str, size: str, is_full: bo
     let .Ok(out) = ran else { return refusal("500 Internal Server Error", "internal_error", "the browser did not start") }
     if out.timed_out { return refusal("504 Gateway Timeout", "timeout_error", "the page took too long") }
     if out.truncated { return refusal("500 Internal Server Error", "internal_error", "the page has more than 20 MB of text") }
+    if out.status is .Code { code: 6 } { return refusal("500 Internal Server Error", "out_of_memory", "the page took more than ${shop.most_memory} MB of memory") }
     if !(out.status is .Code { code: 0 }) {
         let why = std.text.from_utf8_lossy(out.stderr[..]).trim().clone()
         let at = why.find("net::") ?? return refusal("500 Internal Server Error", "internal_error", "the page could not be drawn")
@@ -258,16 +262,43 @@ priv fn attend_all(listener: std.os.Fd, shop: Shop) needs { std.sys.Net, std.sys
     }
 }
 
+/// Waits until somebody ends the server, and leaves nothing behind. The browsers see for themselves that
+/// nobody waits for them any more.
+priv fn leave_tidy(watcher: std.sys.SignalWatcher, folder: str) needs { std.sys.Signals, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    loop {
+        let heard: Result<Option<std.sys.Signal>, std.sys.IoError> = try std.sys.Signals.wait(watcher, .None)
+        if heard is .Ok(.Some(_)) { break }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    let _ = try std.sys.Fs.remove_tree(folder)
+    std.sys.Process.exit(0)
+}
+
+/// Removes what servers left that had no time to do it themselves. Their number is in the name.
+priv fn sweep(place: str) needs { std.sys.Fs, std.sys.Process } {
+    let found: Result<Vec<std.sys.DirEntry>, std.sys.IoError> = try std.sys.Fs.list(place)
+    for one in found.ok() ?? [] {
+        if !(one.kind is .Dir) || !one.name.starts_with(FOLDER) { continue }
+        let rest = one.name[FOLDER.len()..one.name.len()].clone()
+        let pid = std.num.parse_u64(rest[0..rest.find("-") ?? rest.len()]) ?? continue
+        let asked: Result<(), std.os.Errno> = try std.sys.Process.kill(pid, 0)
+        // 3 is ESRCH: there is no such process.
+        if asked is .Err(std.os.Errno { code: 3 }) { let _ = try std.sys.Fs.remove_tree("${place}/${one.name}") }
+    }
+}
+
 priv fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("cyclops: ${why}")
     2
 }
 
-fn serve_pictures(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.tasks.Tasks } {
+fn serve_pictures(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Signals, std.tasks.Tasks } {
     let port = std.num.parse_u64(option(args, "--port") ?? "9223") ?? 65536
     let jobs = within(option(args, "--jobs") ?? "4", 1, 64) ?? 0
     let host = option(args, "--host") ?? "127.0.0.1"
     let key = std.os.env("CYCLOPS_ACCESS_KEY") ?? ""
+    let most_memory = within(option(args, "--max-memory") ?? "1024", 100, 1_000_000) ?? 0
+    if most_memory == 0 { return refuse("--max-memory is how many MB one page may take, 100 or more") }
     if port > 65535 || jobs == 0 { return refuse("bad --port or --jobs") }
     if host != "127.0.0.1" && key.is_empty() { return refuse("set CYCLOPS_ACCESS_KEY before others than this machine may ask") }
     let passed_on: Vec<str> = []
@@ -280,7 +311,11 @@ fn serve_pictures(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.
     if args.contains("--no-sandbox") { passed_on.push("--no-sandbox") }
     std.sys.Process.ignore_sigpipe()
     try {
-        let folder = "${std.os.env("TMPDIR") ?? "/tmp"}/cyclops-api-${cyclops.cdp.new_key() ?? ""}".replace("//", "/")
+        let watcher = std.sys.Signals.open([.Int, .Term, .Hup])?
+        defer { let _ = try std.sys.Signals.close(move watcher) }
+        let place = std.os.env("TMPDIR") ?? "/tmp"
+        sweep(place)
+        let folder = "${place}/${FOLDER}${std.sys.Process.pid()}-${cyclops.cdp.new_key() ?? ""}".replace("//", "/")
         std.sys.Fs.create_dir_mode(folder, 0o700)?
         // The process that runs strange pages has no business with the key.
         let env: Vec<str> = []
@@ -288,7 +323,7 @@ fn serve_pictures(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.
             let value = std.os.env(name) ?? ""
             if !value.is_empty() { env.push("${name}=${value}") }
         }
-        let shop = Shop { program: std.sys.Process.self_path()?, key, folder, is_walled: !args.contains("--allow-private-networks"), passed_on, env, browsers: std.sync.Semaphore.new(jobs) }
+        let shop = Shop { program: std.sys.Process.self_path()?, key, folder, is_walled: !args.contains("--allow-private-networks"), passed_on, env, browsers: std.sync.Semaphore.new(jobs), most_memory }
         let address = std.sys.SocketAddr.parse_ip(host, port.to_u16())?
         let listener = std.sys.Net.listen(address, std.sys.ListenOptions {})?
         defer std.sys.Net.close_quiet(move listener)
@@ -296,6 +331,7 @@ fn serve_pictures(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.
         scope {
             let hands: Vec<std.tasks.Task<(), std.tasks.NoError>> = std.Vec.new_linear()
             for _ in 0..jobs + WAITING { hands.push_linear(fork { attend_all(listener, shop) }) }
+            leave_tidy(watcher, shop.folder)
             std.Vec.drain_with(move hands) { move t => std.tasks.Task.join_ok(move t) }
         }
         0

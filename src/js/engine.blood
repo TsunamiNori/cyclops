@@ -24,6 +24,8 @@ pub shareable extern service Engine {
     fn may_open(path: [u8]) -> bool = "cyv8_may_open"
     fn fence(may_read: bool) = "cyv8_fence"
     fn fence_up() -> u32 = "cyv8_fence_up"
+    // Ending by itself, see `src/v8/leave.c`
+    fn mind(most_memory: u64, parent: u64) = "cyv8_mind"
     fn own_folder(mut out: [u8]) -> u64 = "cyv8_own_folder"
     fn gate_near(path: [u8]) = "cyv8_gate_near"
     fn try_it(what: u8, path: [u8]) -> bool = "cyv8_try"
