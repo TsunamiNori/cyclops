@@ -97,10 +97,16 @@ curl -o invoice.pdf http://127.0.0.1:9223/take -H 'Content-Type: application/jso
 | `viewport_width`, `viewport_height` | 16 to 4000, by default 1280 and 1024 |
 | `device_scale_factor` | 1 to 3 |
 | `full_page` | `true` for the whole page |
+| `pdf_paper_format`, `pdf_landscape` | `a0` to `a6`, `letter` (default), `legal` or `tabloid`, and `true` to turn it |
+| `pdf_margin`, `pdf_margin_top` and so on | `20mm`, `2cm`, `1in` or pixels, 1 cm by default |
+| `pdf_print_background` | `false` leaves out backgrounds |
+| `pdf_header_html`, `pdf_footer_html` | HTML for the margins of every sheet. Elements of the class `pageNumber`, `totalPages`, `title`, `date` or `url` get that as their text. Give it a `font-size`, as in Chrome it has almost none |
 | `delay`, `timeout` | Seconds to wait before the picture (up to 30), and for everything (up to 90) |
 | `access_key` | The key, if there is one. The header `X-Access-Key` works too |
 
-Every request gets a process of its own. `--jobs N` says how many run at once, 4 by default. A picture may have 40 million pixels, a text 20 MB. The memory of a page has no limit of its own yet, so give the server a container with one if strangers may ask. To listen anywhere but on your own machine it wants a key, in the environment variable `CYCLOPS_ACCESS_KEY`. Addresses in private networks are refused unless you add `--allow-private-networks`. There is no cache, no queue and no blocking of ads or cookie banners.
+Every request gets a process of its own. `--jobs N` says how many run at once, 4 by default. A picture may have 40 million pixels, a text 20 MB. A page that takes more than 1024 MB of memory is ended, or what `--max-memory` says.
+
+A page can also say itself how it goes on paper, and that goes first: `@page { size: A4; margin: 20mm; @bottom-center { content: counter(page) " / " counter(pages) } }`. The heading and the foot of a table come again on every sheet, and so does what is `position: fixed`. On the command line, `--pdf-options` takes what `Page.printToPDF` takes. To listen anywhere but on your own machine it wants a key, in the environment variable `CYCLOPS_ACCESS_KEY`. Addresses in private networks are refused unless you add `--allow-private-networks`. There is no cache, no queue and no blocking of ads or cookie banners.
 
 ### Drive it with Puppeteer or Playwright
 
@@ -179,7 +185,7 @@ A few milliseconds are noise. [Blood Browser](https://github.com/context-dot-dev
 - WebGL, audio and video.
 - Animations do not move. An element is shown as it is when its animation is over. `animationend` and `transitionend` come at their time.
 - A picture that no script listens to or asks about is not fetched until a screenshot needs it. If a script first asks for its size after the page has loaded, the answer is a guess, and right a moment later.
-- In screenshots, AVIF images and the text in SVG files. In a PDF, headers, footers and `@page` rules.
+- In screenshots, AVIF images and the text in SVG files. In a PDF, named pages, `:left` and `:right`, and letters as shapes: a sheet is a picture with text to select and search over it.
 - `Temporal`, and WebAssembly that waits for a promise (JSPI).
 - Text needs the usual fonts on the machine. On Linux install `fonts-liberation`, `fonts-dejavu` and, for emoji, `fonts-noto-color-emoji`; without any, bars stand where the text is.
 - Sites behind a bot check, such as Cloudflare's. You get the check instead of the page. Cyclops does not hide that it is automated, and will not.
