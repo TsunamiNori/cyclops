@@ -11,6 +11,8 @@ priv const ASKING_NS: u64 = 10_000_000_000
 priv const TAKING_NS: u64 = 60_000_000_000
 /// How long a client may take nothing at all of its answer.
 priv const STUCK_NS: u64 = 5_000_000_000
+/// How often to look whether the client of a page is still there.
+priv const LOOKING_NS: u64 = 100_000_000
 /// How long a question waits for one of the browsers.
 priv const QUEUE_NS: u64 = 30_000_000_000
 /// How many clients are attended to beside those whose page is being made.
@@ -147,8 +149,21 @@ priv fn attend(fd: std.os.Fd, shop: Shop) needs { std.sys.Net, std.sys.Clock, st
         for one in asked { if one.0 == "access_key" { given = one.1.clone() } }
         if !is_same(given, shop.key) { return hand_out(fd, refusal("401 Unauthorized", "access_key_invalid", "the access key is missing or wrong"), !is_head) }
     }
-    hand_out(fd, take(asked, shop), !is_head)
+    hand_out(fd, take(fd, asked, shop), !is_head)
 }
+
+/// Whether the client has hung up. Until its answer comes, a client has nothing more to say.
+priv fn is_gone(fd: std.os.Fd) -> bool needs { std.sys.Net } {
+    let more = std.bytes.Bytes.new()
+    let got: Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(fd, mut more, 4096)
+    match got {
+        .Ok(count) => count == 0,
+        .Err(e) => !(e.kind is .WouldBlock),
+    }
+}
+
+/// For a client that is gone. Nobody reads it.
+priv fn unheard() -> Reply { refusal("499 Client Closed Request", "client_gone", "nobody waits for this") }
 
 /// A whole number between two others, or none.
 priv fn within(text: str, low: u64, high: u64) -> Option<u64> {
@@ -178,7 +193,7 @@ priv fn inches_of(text: str) -> Option<f64> {
 }
 
 /// Makes what was asked for.
-priv fn take(asked: Vec<(str, str)>, shop: Shop) -> Reply needs { std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Process } {
+priv fn take(fd: std.os.Fd, asked: Vec<(str, str)>, shop: Shop) -> Reply needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Process } {
     let (url, html, format) = ("", "", "jpg")
     let (width, height, scale, delay, limit) = (1280u64, 1024u64, 1u64, 0u64, 30u64)
     let is_full = false
@@ -241,18 +256,19 @@ priv fn take(asked: Vec<(str, str)>, shop: Shop) -> Reply needs { std.sys.Clock,
     // Clients that are slow to ask or to read hold no browser, only those whose page is being made.
     let until = std.sys.Clock.now() + QUEUE_NS
     while !std.sync.Semaphore.try_acquire_one(shop.browsers) {
+        if is_gone(fd) { return unheard() }
         if !may_wait(until) { return refusal("503 Service Unavailable", "too_many_requests", "all browsers are busy") }
     }
     defer std.sync.Semaphore.release(shop.browsers, 1)
     let folder = "${shop.folder}/${name}"
     let made: Result<(), std.sys.IoError> = try std.sys.Fs.create_dir_mode(folder, 0o700)
     if made.is_err() { return refusal("500 Internal Server Error", "internal_error", "there is no place for the picture") }
-    let reply = work(url, html, format, type, "${width}x${height}x${scale}", is_full, "{${std.text.join(paper, ",")}}", delay, limit, folder, shop)
+    let reply = work(fd, url, html, format, type, "${width}x${height}x${scale}", is_full, "{${std.text.join(paper, ",")}}", delay, limit, folder, shop)
     let _ = try std.sys.Fs.remove_tree(folder)
     reply
 }
 
-priv fn work(url: str, html: str, format: str, type: str, size: str, is_full: bool, paper: str, delay: u64, limit: u64, folder: str, shop: Shop) -> Reply needs { std.sys.Fs, std.sys.Process } {
+priv fn work(fd: std.os.Fd, url: str, html: str, format: str, type: str, size: str, is_full: bool, paper: str, delay: u64, limit: u64, folder: str, shop: Shop) -> Reply needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let file = "${folder}/out.${format}"
     let page = url.clone()
     let command = std.sys.command(shop.program)
@@ -277,16 +293,30 @@ priv fn work(url: str, html: str, format: str, type: str, size: str, is_full: bo
         for a in ["--pdf-options", "${folder}/paper.json"] { std.sys.arg(mut command, a) }
     }
     if is_full && !is_text && format != "pdf" { std.sys.arg(mut command, "--full") }
-    // It ends by itself at the limit. If it does not, it is ended.
-    std.sys.timeout(mut command, (limit + 15) * 1_000_000_000)
     command.env = .Some(shop.env.clone())
-    let ran: Result<std.sys.BytesOutput, std.sys.IoError> = try std.sys.run_bytes(command, MOST_TEXT)
-    let .Ok(out) = ran else { return refusal("500 Internal Server Error", "internal_error", "the browser did not start") }
-    if out.timed_out { return refusal("504 Gateway Timeout", "timeout_error", "the page took too long") }
-    if out.truncated { return refusal("500 Internal Server Error", "internal_error", "the page has more than 20 MB of text") }
-    if out.status is .Code { code: 6 } { return refusal("500 Internal Server Error", "out_of_memory", "the page took more than ${shop.most_memory} MB of memory") }
-    if !(out.status is .Code { code: 0 }) {
-        let why = std.text.from_utf8_lossy(out.stderr[..]).trim().clone()
+    let (said, wrong_with_it) = ("${folder}/said", "${folder}/wrong")
+    let started: Result<std.sys.IoChild, std.sys.IoError> = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: said.clone() }, stderr: .File { path: wrong_with_it.clone() }, own_group: true, reset_sigpipe: true })
+    let .Ok(browser) = move started else { return refusal("500 Internal Server Error", "internal_error", "the browser did not start") }
+    // It ends by itself at the limit. If it does not, or nobody waits for it any more, it is ended.
+    let until = std.sys.Clock.now() + (limit + 15) * 1_000_000_000
+    let status = std.sys.Exit.Unknown
+    loop {
+        let ended: Result<Option<std.sys.Exit>, std.sys.IoError> = try std.sys.IoChild.wait_within(mut browser, LOOKING_NS)
+        if ended is .Ok(.Some(how)) {
+            status = how
+            break
+        }
+        let is_left = is_gone(fd)
+        if ended.is_err() || is_left || std.sys.Clock.now() >= until {
+            std.sys.IoChild.abort(move browser)
+            return if is_left { unheard() } else { refusal("504 Gateway Timeout", "timeout_error", "the page took too long") }
+        }
+    }
+    let _ = try std.sys.IoChild.close_exit(move browser)
+    if status is .Code { code: 6 } { return refusal("500 Internal Server Error", "out_of_memory", "the page took more than ${shop.most_memory} MB of memory") }
+    if !(status is .Code { code: 0 }) {
+        let complaint: Result<Vec<u8>, std.sys.IoError> = try std.sys.Fs.read(wrong_with_it)
+        let why = std.text.from_utf8_lossy(complaint.ok() ?? []).trim().clone()
         if why.contains("invalid print parameters") { return wrong("the margins leave no room on the paper") }
         let at = why.find("net::") ?? return refusal("500 Internal Server Error", "internal_error", "the page could not be drawn")
         let error = why[at..why.len()].clone()
@@ -294,10 +324,13 @@ priv fn work(url: str, html: str, format: str, type: str, size: str, is_full: bo
         if name == "net::ERR_TIMED_OUT" { return refusal("504 Gateway Timeout", "timeout_error", name) }
         return refusal("502 Bad Gateway", "host_returned_error", name)
     }
-    if is_text { return Reply { status: "200 OK", type: type.clone(), body: out.stdout.clone() } }
-    let read: Result<Vec<u8>, std.sys.IoError> = try std.sys.Fs.read(file)
+    if is_text {
+        let size: Result<std.sys.Stat, std.sys.IoError> = try std.sys.Fs.stat(said)
+        if size is .Ok(found) { if found.len > MOST_TEXT { return refusal("500 Internal Server Error", "internal_error", "the page has more than 20 MB of text") } }
+    }
+    let read: Result<Vec<u8>, std.sys.IoError> = try std.sys.Fs.read(if is_text { said } else { file })
     let body = read.ok() ?? []
-    if body.is_empty() { return refusal("500 Internal Server Error", "internal_error", "the page could not be drawn") }
+    if body.is_empty() && !is_text { return refusal("500 Internal Server Error", "internal_error", "the page could not be drawn") }
     Reply { status: "200 OK", type: type.clone(), body }
 }
 

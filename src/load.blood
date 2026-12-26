@@ -2,11 +2,15 @@
 namespace cyclops
 
 /// How long, on the real clock, requests may go on after the page says it is loaded. Some never end.
+/// Scripts do: on a slow line a page may still wait for most of its own, and shows nothing before.
 const LATE_NS: u64 = 5_000_000_000
 
 /// How long nothing at all may come in once the page itself is there. A server that never answers,
 /// often one for ads, would hold up the rest.
 const SILENT_NS: u64 = 5_000_000_000
+
+/// How long, after the time is up, a page may take to read what has come of it.
+const LAST_NS: u64 = 1_000_000_000
 
 /// Loads `url` into the first tab and lets the page and its frames work until nothing is on its way
 /// and their timers of the next `settle_ms` have run. The clocks of the pages jump from timer to
@@ -43,6 +47,8 @@ fn load(mut b: cyclops.cdp.Browser, url: str, view_: str, settle_ms: f64, limit_
             loaded_at = 0
         }
         if page.is_loaded && loaded_at == 0 && !page.is_travelling() { loaded_at = std.sys.Clock.now() }
+        heard_at = std.num.max(heard_at, b.shared.net.heard_at)
+        if loaded_at != 0 && page.awaits_code() && std.sys.Clock.now() < heard_at + SILENT_NS { loaded_at = std.sys.Clock.now() }
         if loaded_at != 0 && std.sys.Clock.now() > loaded_at + LATE_NS { return "" }
         let is_calm = b.is_mail_done()
         let due: Option<f64> = .None
@@ -74,12 +80,26 @@ fn load(mut b: cyclops.cdp.Browser, url: str, view_: str, settle_ms: f64, limit_
             heard_at = std.sys.Clock.now()
             if b.target(event.owner) is .Some(i) { b.targets[i].tab.take(mut b.shared, move event) }
         }
-        if is_there && std.sys.Clock.now() > heard_at + SILENT_NS { return "" }
+        if is_there && std.sys.Clock.now() > heard_at + SILENT_NS {
+            if b.targets[0].tab.is_loaded || b.targets[0].tab.is_bare { return "" }
+            break
+        }
         let gone = (std.sys.Clock.now() - before).to_f64() / 1.0e6
         time += gone
         for i in 0..b.targets.len() { b.targets[i].tab.vm.now_ms += gone }
     }
-    if !b.targets[0].tab.is_bare { return "" }
+    if !b.targets[0].tab.is_bare {
+        // A script at the top may still be on its way, and everything below it is not read yet.
+        let last = std.sys.Clock.now() + LAST_NS
+        while !b.targets[0].tab.is_loaded && std.sys.Clock.now() < last {
+            b.targets[0].tab.vm.limit_time(500)
+            if !b.targets[0].tab.wait_no_more(mut b.shared) && b.targets[0].tab.next_due().is_none() && !b.targets[0].tab.is_reading() { break }
+            b.targets[0].tab.settle_arrival(mut b.shared)
+            b.collect()
+            pass(mut b, 1.0)
+        }
+        return ""
+    }
     // Nothing has ever come.
     b.targets[0].tab.stop(mut b.shared)
     "net::ERR_TIMED_OUT"

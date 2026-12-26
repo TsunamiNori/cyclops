@@ -567,6 +567,26 @@ priv fn Tab.go_on(mut tab: Tab, move r: Rest, is_all: bool, began: u64) needs { 
     tab.vm.run_hook("read", [.Bool(is_all)])
 }
 
+/// Whether scripts or style sheets are on their way.
+pub fn Tab.awaits_code(tab: Tab) -> bool {
+    let found = false
+    tab.asked.for_each({ _, a => found = found || (a.kind is "Script" | "Stylesheet") })
+    found
+}
+
+/// Takes everything that keeps the page from being read to its end as if it had failed: scripts, style
+/// sheets, and the rest of the page itself. False if there was nothing.
+pub fn Tab.wait_no_more(mut tab: Tab, mut shared: Shared) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, cyclops.js.Engine } {
+    let late: Vec<(u64, str)> = []
+    tab.asked.for_each({ key, a => if a.kind is "Script" | "Stylesheet" { late.push((key, a.kind.clone())) } })
+    if tab.rest is .Some(r) { if !late.any({ l => l.0 == r.key }) && shared.net.open_requests(tab.id).contains(r.key) { late.push((r.key, "Document")) } }
+    for one in late {
+        shared.net.stop(tab.id, one.0)
+        tab.refuse(one.0, one.1, "net::ERR_TIMED_OUT")
+    }
+    !late.is_empty()
+}
+
 /// Whether there is more to come of the page that is shown.
 pub fn Tab.is_reading(tab: Tab) -> bool { tab.rest.is_some() }
 

@@ -11,7 +11,12 @@ import { join } from "node:path";
 let bad = 0, all = 0;
 const is = (name, got, want) => { all++; if (JSON.stringify(got) === JSON.stringify(want)) return; bad++; console.log(`BAD ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); };
 const site = createServer((q, a) => {
-  if (q.url === "/never") return;
+  if (q.url.startsWith("/never")) return;
+  // A script on a slow line: it takes longer than a page may take after it is loaded, but it never stops.
+  if (q.url === "/drip.js") { let left = 13; a.setHeader("content-type", "text/javascript"); const t = setInterval(() => { a.write("/* */"); if (!--left) { clearInterval(t); a.end("p.textContent = 'all of it'"); } }, 500); return; }
+  if (q.url === "/blocked") { a.setHeader("content-type", "text/html"); return a.end(`<script src="/never"></script><p>above</p><script src="/never?2"></script><p id=p>below</p><script>p.textContent += " and more"</script>`); }
+  if (q.url === "/half") { a.setHeader("content-type", "text/html"); a.write("<p>first</p>" + " ".repeat(9000)); setTimeout(() => a.write("<script src='/never'></script><p>second</p>"), 300); return; }
+  if (q.url === "/slowly" || q.url === "/stuck") { a.setHeader("content-type", "text/html"); return a.end(`<p id=p>nothing</p><script>onload = () => { const s = document.createElement("script"); s.src = "${q.url === "/stuck" ? "/never" : "/drip.js"}"; document.head.append(s); };</script>`); }
   a.setHeader("content-type", "text/html"); a.end(q.url === "/loop" ? "<script>for (;;);</script>" : `<!doctype html><body style="margin:0;background:#00f"><p id=p></p><div style="height:3000px"></div><script>p.textContent = innerWidth + "x" + innerHeight + "x" + devicePixelRatio; setTimeout(() => { p.textContent += " late"; }, 1500);</script>`);
 }).listen(0, "127.0.0.1");
 await new Promise((f) => site.on("listening", f));
@@ -45,6 +50,10 @@ try {
     (async () => { const r = await post({ html: "<p>x", format: "png", viewport_width: 64, viewport_height: 32, full_page: false }); is("numbers and booleans in JSON", size(r.body), [64, 32]); })(),
     (async () => { const r = await post({ html: `<iframe src="file://${folder}/secret.txt"></iframe><p id=p>-</p><script>fetch("file://${folder}/secret.txt").then((r) => r.text()).then((t) => { p.textContent = t; }, () => { p.textContent = "no"; }); fetch("file:///etc/hosts").then((r) => r.text()).then((t) => { p.textContent += t; }, () => {});</script>`, format: "html" }); is("html cannot read files", [/do not tell/.test(r.body), /localhost/.test(r.body)], [false, false]); })(),
     (async () => { const r = await at({ url: `${page}/never`, timeout: 1 }); is("a server that never answers", [r.status, r.code], [504, "timeout_error"]); })(),
+    (async () => { const r = await at({ url: `${page}/slowly`, format: "markdown" }); is("scripts on a slow line are waited for", r.body.toString().trim(), "all of it"); })(),
+    (async () => { const from = Date.now(), r = await at({ url: `${page}/stuck`, format: "markdown" }); is("but not one that never comes", [r.body.toString().trim(), Date.now() - from < 9000], ["nothing", true]); })(),
+    (async () => { const r = await at({ url: `${page}/blocked`, format: "markdown", timeout: 2 }); is("what is below a script that never comes", r.body.toString().trim().split(/\s*\n\s*/), ["above", "below and more"]); })(),
+    (async () => { const r = await at({ url: `${page}/half`, format: "markdown", timeout: 2 }); is("a page that stops in the middle", r.body.toString().trim().split(/\s*\n\s*/), ["first", "second"]); })(),
     (async () => { const r = await at({ url: "http://127.0.0.1:1/" }); is("nobody there", [r.status, r.code], [502, "host_returned_error"]); })(),
     (async () => { const r = await ask(walled.port, query({ url: page })); is("no private networks", [r.status, r.code], [502, "host_returned_error"]); })(),
     ...[["no url", {}], ["url and html", { url: page, html: "x" }], ["a file", { url: `file://${folder}/secret.txt` }], ["a data: address", { url: "data:text/html,x" }], ["an option for a url", { url: "--no-sandbox" }], ["a format", { url: page, format: "../x" }], ["too wide", { url: page, viewport_width: 99999 }], ["no number", { url: page, delay: "1e9" }], ["what it does not know", { url: page, block_ads: true }]]
@@ -69,6 +78,9 @@ try {
   const small = await start(["--max-memory", "300", "--allow-private-networks"]); const hog = await ask(small.port, "/take", { method: "POST", body: JSON.stringify({ html: "<script>const a=[];for(;;)a.push({x:a.length,s:'abc'+a.length})</script>", timeout: 20 }) }); is("a page that wants all the memory", [hog.status, hog.code], [500, "out_of_memory"]);
   // Whoever ends the server, politely or not, ends its browsers.
   const browsers = () => execFileSync("ps", ["axww", "-o", "command"], { encoding: "utf8", maxBuffer: 1 << 28 }).split("\n").filter((l) => l.includes(" fetch ") && l.includes(`${page}/never`)).length, folders = (s) => readdirSync(folder).filter((n) => n.startsWith(`cyclops-api-${s.p.pid}-`)).length, rest = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Who hangs up while the page is made, or while it waits for a browser, gets no browser to himself.
+  const leavers = await start(["--allow-private-networks", "--jobs", "1"]), hangUp = Array.from({ length: 3 }, () => { const q = request({ host: "127.0.0.1", port: leavers.port, path: query({ url: `${page}/never`, timeout: 30 }) }); q.on("error", () => {}); q.end(); return q; }); await rest(700);
+  const busy = browsers(); for (const q of hangUp) q.destroy(); await rest(600); is("nobody waits, nothing runs", [busy, browsers(), readdirSync(folder, { recursive: true }).filter((n) => n.startsWith(`cyclops-api-${leavers.p.pid}-`)).length], [1, 0, 1]); is("and the next is served", (await ask(leavers.port, query({ url: page, format: "markdown" }))).status, 200); leavers.p.removeAllListeners("exit"); leavers.p.kill();
   const rude = await start(["--allow-private-networks"]); for (const s of [small, rude]) { s.p.removeAllListeners("exit"); ask(s.port, query({ url: `${page}/never`, timeout: 30 })).catch(() => {}); } await rest(700);
   const before = [browsers(), folders(small), folders(rude)]; small.p.kill("SIGTERM"); rude.p.kill("SIGKILL"); await rest(500); is("the browsers end with their server", [before, browsers(), folders(small)], [[2, 1, 1], 0, 0]);
   const next = await start([]); is("what a dead server left is swept", folders(rude), 0); next.p.removeAllListeners("exit"); next.p.kill();
