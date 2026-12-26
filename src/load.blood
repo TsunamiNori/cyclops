@@ -12,11 +12,12 @@ const SILENT_NS: u64 = 5_000_000_000
 /// and their timers of the next `settle_ms` have run. The clocks of the pages jump from timer to
 /// timer, so nobody waits for one. Gives up after `limit_ms` of real time and keeps what is there.
 /// Says what went wrong if there is no page.
-fn load(mut b: cyclops.cdp.Browser, url: str, settle_ms: f64, limit_ms: u64) -> str
+fn load(mut b: cyclops.cdp.Browser, url: str, view_: str, settle_ms: f64, limit_ms: u64) -> str
     needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Fs, cyclops.js.Engine } {
     let end = std.sys.Clock.now() + limit_ms * 1_000_000
     b.shared.ends = end
     let first = b.new_tab(0, .None)
+    first.view = view_.clone()
     b.open(move first, cyclops.page.Visit { url: url.clone() })
     // Nothing is fetched for the blank page, but scripts may run in it.
     if url == "about:blank" { b.targets[0].tab.wake() }

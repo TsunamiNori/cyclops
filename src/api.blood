@@ -1,0 +1,279 @@
+/// `cyclops api`: pictures and PDFs of pages over HTTP, with the parameters that ScreenshotOne made common.
+///
+/// This process only talks to clients. Every page is loaded by a `cyclops fetch` of its own, behind its
+/// own fence, so a page that hangs or falls takes nobody with it and leaves no memory behind.
+namespace cyclops
+
+priv const MAX_QUESTION: u64 = 65_536
+priv const MAX_HTML: u64 = 10_000_000
+/// How long a client may take to ask, and to read the answer.
+priv const ASKING_NS: u64 = 10_000_000_000
+priv const TAKING_NS: u64 = 60_000_000_000
+
+priv struct Shop { program: str, key: str, folder: str, is_walled: bool, passed_on: Vec<str> }
+
+/// What goes back to the client.
+priv struct Reply { status: str, type: str, body: Vec<u8> }
+
+priv fn bytes_of(text: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let all: [u8] = text
+    out.push_bytes(all)
+    out
+}
+
+priv fn refusal(status: str, code: str, why: str) -> Reply {
+    Reply { status: status.clone(), type: "application/json; charset=utf-8", body: bytes_of("{\"is_successful\":false,\"error_code\":${cyclops.js.quote(code)},\"error_message\":${cyclops.js.quote(why)}}\n") }
+}
+
+priv fn wrong(why: str) -> Reply { refusal("400 Bad Request", "request_not_valid", why) }
+
+/// Compares all of it, so that the time it takes says nothing about where they differ.
+priv fn is_same(a: str, b: str) -> bool {
+    if a.len() != b.len() { return false }
+    let differs: u8 = 0
+    for i in 0..a.len() { differs |= a.byte(i) ^ b.byte(i) }
+    differs == 0
+}
+
+priv fn plain(text: str) -> str { std.text.from_utf8_lossy(cyclops.page.unescape(text.replace("+", " "))) }
+
+/// `a=1&b=2` of an address.
+priv fn in_query(query: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for part in query.split("&") {
+        if part.is_empty() { continue }
+        let cut = part.find("=") ?? part.len()
+        out.push((plain(part[0..cut]), if cut < part.len() { plain(part[cut + 1..part.len()]) } else { "" }))
+    }
+    out
+}
+
+/// The same as a JSON object, or none if it is none.
+priv fn in_json(body: [u8]) -> Option<Vec<(str, str)>> {
+    let out: Vec<(str, str)> = []
+    let c = std.json.Cursor.new(body)
+    try {
+        while c.next_field()? is .Some(field) {
+            let raw = std.text.from_utf8_lossy(field.value.raw()?)
+            out.push((std.json.key_str(field.key_raw)?, if raw.starts_with("\"") { field.value.as_str()? } else { raw }))
+        }
+        .Some(out)
+    } catch { std.json.Bad { .. } => .None }
+}
+
+/// Waits a moment for a client. False when its time is up.
+priv fn may_wait(until: u64) -> bool needs { std.sys.Clock } {
+    if std.sys.Clock.now() >= until { return false }
+    std.sys.Clock.sleep(std.time.millis(2))
+    true
+}
+
+priv fn hand_out(fd: std.os.Fd, reply: Reply, has_body: bool) needs { std.sys.Net, std.sys.Clock } {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(std.bytes.of_str("HTTP/1.1 ${reply.status}\r\nContent-Type: ${reply.type}\r\nContent-Length: ${reply.body.len()}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"))
+    if has_body { out.push_bytes(reply.body[..]) }
+    let (sent, until) = (0u64, std.sys.Clock.now() + TAKING_NS)
+    while sent < out.len() {
+        let went: Result<u64, std.sys.IoError> = try std.sys.Net.send_from(fd, out, sent)
+        match went {
+            .Ok(count) => sent += count,
+            .Err(e) => if !(e.kind is .WouldBlock) || !may_wait(until) { return },
+        }
+    }
+}
+
+/// Reads one question and answers it.
+priv fn attend(fd: std.os.Fd, shop: Shop) needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Process } {
+    let _ = try std.sys.Net.set_nonblocking(fd, true)
+    let (input, until) = (std.bytes.Bytes.new(), std.sys.Clock.now() + ASKING_NS)
+    let (end, size) = (0u64, 0u64)
+    let head = ""
+    let headers: Vec<(str, str)> = []
+    loop {
+        if end == 0 {
+            if cyclops.net.head_end(input) is .Some(at) {
+                end = at
+                head = std.text.from_utf8_lossy(input.view_of()[0..end])
+                headers = cyclops.net.parse_headers(head)
+                size = std.num.parse_u64(cyclops.net.header(headers, "content-length") ?? "0") ?? MAX_HTML + 1
+                if cyclops.net.header(headers, "transfer-encoding").is_some() { return hand_out(fd, refusal("411 Length Required", "request_not_valid", "send the body with a Content-Length"), true) }
+                if size > MAX_HTML { return hand_out(fd, refusal("413 Content Too Large", "request_not_valid", "the body is too large"), true) }
+            } else if input.len() > MAX_QUESTION { return hand_out(fd, refusal("431 Request Header Fields Too Large", "request_not_valid", "the request is too long"), true) }
+        }
+        if end != 0 && input.len() >= end + size { break }
+        let got: Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(fd, mut input, 262_144)
+        match got {
+            .Ok(0) => return,
+            .Ok(_) => {},
+            .Err(e) => if !(e.kind is .WouldBlock) || !may_wait(until) { return },
+        }
+    }
+    let line = head[0..head.find("\r\n") ?? head.len()].clone().split(" ")
+    if line.len() < 2 { return hand_out(fd, wrong("this is no HTTP"), true) }
+    let is_head = line[0] == "HEAD"
+    if !(line[0] is "GET" | "HEAD" | "POST") { return hand_out(fd, refusal("405 Method Not Allowed", "request_not_valid", "ask with GET or POST"), true) }
+    let cut = line[1].find("?") ?? line[1].len()
+    let path = line[1][0..cut].clone()
+    if path == "/health" { return hand_out(fd, Reply { status: "200 OK", type: "text/plain", body: bytes_of("ok\n") }, !is_head) }
+    if path != "/take" { return hand_out(fd, refusal("404 Not Found", "not_found", "there is only /take and /health"), !is_head) }
+    let asked = in_query(if cut < line[1].len() { line[1][cut + 1..line[1].len()].clone() } else { "" })
+    if line[0] == "POST" {
+        let .Some(more) = in_json(input.view_of()[end..end + size]) else { return hand_out(fd, wrong("the body is not a JSON object"), true) }
+        for one in more { asked.push(one.clone()) }
+    }
+    if shop.key.is_empty() {
+        // Without a key anybody on this machine may ask, but not a web page in somebody's browser.
+        let is_from_page = cyclops.net.header(headers, "origin").is_some() || (cyclops.net.header(headers, "sec-fetch-site") ?? "none") != "none" || cyclops.net.header(headers, "referer").is_some()
+        let host = cyclops.net.header(headers, "host") ?? ""
+        let name = host[0..host.find(":") ?? host.len()].clone()
+        if is_from_page || !(name is "127.0.0.1" | "localhost") { return hand_out(fd, refusal("403 Forbidden", "access_key_required", "web pages may only ask when the server has an access key"), !is_head) }
+    } else {
+        let given = cyclops.net.header(headers, "x-access-key") ?? ""
+        for one in asked { if one.0 == "access_key" { given = one.1.clone() } }
+        if !is_same(given, shop.key) { return hand_out(fd, refusal("401 Unauthorized", "access_key_invalid", "the access key is missing or wrong"), !is_head) }
+    }
+    hand_out(fd, take(asked, shop), !is_head)
+}
+
+/// A whole number between two others, or none.
+priv fn within(text: str, low: u64, high: u64) -> Option<u64> {
+    let n = std.num.parse_u64(text) ?? return .None
+    if n < low || n > high { .None } else { .Some(n) }
+}
+
+/// Makes what was asked for.
+priv fn take(asked: Vec<(str, str)>, shop: Shop) -> Reply needs { std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Process } {
+    let (url, html, format) = ("", "", "jpg")
+    let (width, height, scale, delay, limit) = (1280u64, 1024u64, 1u64, 0u64, 30u64)
+    let is_full = false
+    for one in asked {
+        let (name, value) = (one.0.clone(), one.1.clone())
+        match name {
+            "access_key" => {},
+            "url" => url = value.trim().clone(),
+            "html" => html = value,
+            "format" => format = if value == "jpeg" { "jpg" } else { value },
+            "viewport_width" => width = within(value, 16, 4000) ?? return wrong("viewport_width goes from 16 to 4000"),
+            "viewport_height" => height = within(value, 16, 4000) ?? return wrong("viewport_height goes from 16 to 4000"),
+            "device_scale_factor" => scale = within(value, 1, 3) ?? return wrong("device_scale_factor is 1, 2 or 3"),
+            "delay" => delay = within(value, 0, 30) ?? return wrong("delay goes from 0 to 30 seconds"),
+            "timeout" => limit = within(value, 1, 90) ?? return wrong("timeout goes from 1 to 90 seconds"),
+            "full_page" => {
+                if !(value is "true" | "false") { return wrong("full_page is true or false") }
+                is_full = value == "true"
+            },
+            // Rather say so than give a picture that is not what was asked for.
+            _ => return wrong("there is no parameter ${name} here"),
+        }
+    }
+    let type = match format {
+        "png" => "image/png", "jpg" => "image/jpeg", "pdf" => "application/pdf", "html" => "text/html; charset=utf-8", "markdown" => "text/markdown; charset=utf-8",
+        _ => return wrong("format is png, jpg, pdf, html or markdown"),
+    }
+    if url.is_empty() == html.is_empty() { return wrong("give either url or html") }
+    let small = cyclops.html.lower(url)
+    // No file: or data: address, and nothing that the command line would take for an option.
+    if !url.is_empty() && !(small.starts_with("http://") || small.starts_with("https://")) { return wrong("url has to begin with http:// or https://") }
+    let .Some(name) = cyclops.cdp.new_key() else { return refusal("500 Internal Server Error", "internal_error", "there is nothing to make a name from") }
+    let folder = "${shop.folder}/${name}"
+    let made: Result<(), std.sys.IoError> = try std.sys.Fs.create_dir_mode(folder, 0o700)
+    if made.is_err() { return refusal("500 Internal Server Error", "internal_error", "there is no place for the picture") }
+    let reply = work(url, html, format, type, "${width}x${height}x${scale}", is_full, delay, limit, folder, shop)
+    let _ = try std.sys.Fs.remove_tree(folder)
+    reply
+}
+
+priv fn work(url: str, html: str, format: str, type: str, size: str, is_full: bool, delay: u64, limit: u64, folder: str, shop: Shop) -> Reply needs { std.sys.Fs, std.sys.Process } {
+    let file = "${folder}/out.${format}"
+    let page = url.clone()
+    let command = std.sys.command(shop.program)
+    std.sys.arg(mut command, "fetch")
+    if page.is_empty() {
+        page = "file://${folder}/page.html"
+        let kept: Result<(), std.sys.IoError> = try std.sys.Fs.write("${folder}/page.html", bytes_of("\u{feff}${html}"))
+        if kept.is_err() { return refusal("500 Internal Server Error", "internal_error", "there is no place for the page") }
+    }
+    std.sys.arg(mut command, page)
+    // The page may see its own folder and no other file.
+    if url.is_empty() { for a in ["--files".clone(), folder.clone()] { std.sys.arg(mut command, a) } }
+    for a in ["--size", size.clone(), "--timeout", "${limit * 1000}", "--wait", "${delay * 1000 + 1000}"] { std.sys.arg(mut command, a) }
+    if shop.is_walled { std.sys.arg(mut command, "--block-private-networks") }
+    for a in shop.passed_on { std.sys.arg(mut command, a) }
+    let is_text = format is "html" | "markdown"
+    if is_text { std.sys.arg(mut command, "--${format}") } else { for a in [if format == "pdf" { "--pdf" } else { "--screenshot" }, file.clone()] { std.sys.arg(mut command, a) } }
+    if is_full && !is_text && format != "pdf" { std.sys.arg(mut command, "--full") }
+    // It ends by itself at the limit. If it does not, it is ended.
+    std.sys.timeout(mut command, (limit + 15) * 1_000_000_000)
+    let ran: Result<std.sys.Output, std.sys.IoError> = try std.sys.Process.run_status(command)
+    let .Ok(out) = ran else { return refusal("500 Internal Server Error", "internal_error", "the browser did not start") }
+    if out.timed_out { return refusal("504 Gateway Timeout", "timeout_error", "the page took too long") }
+    if !(out.status is .Code { code: 0 }) {
+        let why = out.stderr.trim().clone()
+        let at = why.find("net::") ?? return refusal("500 Internal Server Error", "internal_error", "the page could not be drawn")
+        let error = why[at..why.len()].clone()
+        let name = error[0..error.find("\n") ?? error.len()].clone()
+        if name == "net::ERR_TIMED_OUT" { return refusal("504 Gateway Timeout", "timeout_error", name) }
+        return refusal("502 Bad Gateway", "host_returned_error", name)
+    }
+    if is_text { return Reply { status: "200 OK", type: type.clone(), body: bytes_of(out.stdout) } }
+    let read: Result<Vec<u8>, std.sys.IoError> = try std.sys.Fs.read(file)
+    let body = read.ok() ?? []
+    if body.is_empty() { return refusal("500 Internal Server Error", "internal_error", "the page could not be drawn") }
+    Reply { status: "200 OK", type: type.clone(), body }
+}
+
+/// Takes one client after the other. Several of these run at the same time, and who finds all of them
+/// busy waits in the queue of the system.
+priv fn attend_all(listener: std.os.Fd, shop: Shop) needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Process } {
+    while !shop.program.is_empty() {
+        let got: Result<std.os.Fd, std.sys.IoError> = try std.sys.Net.accept(listener)
+        let .Ok(fd) = move got else {
+            std.sys.Clock.sleep(std.time.millis(20))
+            continue
+        }
+        attend(fd, shop)
+        std.sys.Net.close_quiet(move fd)
+    }
+}
+
+priv fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("cyclops: ${why}")
+    2
+}
+
+fn serve_pictures(args: Vec<str>) -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process, std.tasks.Tasks } {
+    let port = std.num.parse_u64(option(args, "--port") ?? "9223") ?? 65536
+    let jobs = within(option(args, "--jobs") ?? "4", 1, 64) ?? 0
+    let host = option(args, "--host") ?? "127.0.0.1"
+    let key = std.os.env("CYCLOPS_ACCESS_KEY") ?? ""
+    if port > 65535 || jobs == 0 { return refuse("bad --port or --jobs") }
+    if host != "127.0.0.1" && key.is_empty() { return refuse("set CYCLOPS_ACCESS_KEY before others than this machine may ask") }
+    let passed_on: Vec<str> = []
+    for name in ["--proxy", "--no-proxy", "--ca-file"] {
+        if option(args, name) is .Some(value) {
+            passed_on.push(name.clone())
+            passed_on.push(value)
+        }
+    }
+    if args.contains("--no-sandbox") { passed_on.push("--no-sandbox") }
+    std.sys.Process.ignore_sigpipe()
+    try {
+        let folder = "${std.os.env("TMPDIR") ?? "/tmp"}/cyclops-api-${cyclops.cdp.new_key() ?? ""}".replace("//", "/")
+        std.sys.Fs.create_dir_mode(folder, 0o700)?
+        let shop = Shop { program: std.sys.Process.self_path()?, key, folder, is_walled: !args.contains("--allow-private-networks"), passed_on }
+        let address = std.sys.SocketAddr.parse_ip(host, port.to_u16())?
+        let listener = std.sys.Net.listen(address, std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        std.sys.Stdio.eprintln("Listening on http://${host}:${std.sys.Net.local_port(listener)?}/take")
+        scope {
+            let hands: Vec<std.tasks.Task<(), std.tasks.NoError>> = std.Vec.new_linear()
+            for _ in 0..jobs { hands.push_linear(fork { attend_all(listener, shop) }) }
+            std.Vec.drain_with(move hands) { move t => std.tasks.Task.join_ok(move t) }
+        }
+        0
+    } catch {
+        std.sys.IoError { kind, .. } => refuse("cannot serve: ${kind.message()}"),
+        std.Malformed { .. } => refuse("--host wants an address such as 0.0.0.0"),
+    }
+}

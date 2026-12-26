@@ -44,6 +44,7 @@ The [script](install.sh) compares the checksum and puts one file into `~/.local/
 cyclops fetch https://example.com --markdown              # also --text, --links, --html
 cyclops fetch https://example.com --eval 'document.title'
 cyclops fetch https://example.com --screenshot page.png   # or .jpg; --full for the whole page
+cyclops fetch https://example.com --screenshot page.png --size 390x844x3
 cyclops fetch https://example.com --pdf page.pdf
 cyclops fetch https://example.com --text --console        # console and script errors on stderr
 ```
@@ -76,6 +77,30 @@ Most other clients want the same as JSON:
 Links, buttons and fields carry a mark in the Markdown, `[Sign in](/login){e9}`, and `click` takes `e9`. So an agent neither guesses selectors nor needs a picture to find a button. Nor does it wait: every answer comes when the page has come to rest, and the page's clock runs ahead to its next timer. Several agents can share one server, since every call names its page.
 
 It opens no port. Pages read no files unless `--files DIR` names a folder, and `--profile-dir`, `--block-private-networks` and `--ca-file` work [as with `serve`](#drive-it-with-puppeteer-or-playwright). There is a [skill](skills/cyclops/SKILL.md) that tells an agent when to use which command: copy the folder `skills/cyclops` to where your agent looks for skills, such as `~/.claude/skills`.
+
+### Pictures and PDFs over HTTP
+
+`cyclops api` answers with a picture, a PDF or the text of a page, much like the screenshot services do. It is not in a release yet; [build it](CONTRIBUTING.md#building) to try it.
+
+```sh
+cyclops api --port 9223                                   # on 127.0.0.1
+
+curl -o page.png 'http://127.0.0.1:9223/take?url=https://example.com&format=png&full_page=true'
+curl -o invoice.pdf http://127.0.0.1:9223/take -H 'Content-Type: application/json' \
+  -d '{"html": "<h1>Invoice 7</h1>", "format": "pdf"}'
+```
+
+| Parameter | |
+| --- | --- |
+| `url` or `html` | The page |
+| `format` | `jpg` (default), `png`, `pdf`, `html` or `markdown` |
+| `viewport_width`, `viewport_height` | 16 to 4000, by default 1280 and 1024 |
+| `device_scale_factor` | 1 to 3 |
+| `full_page` | `true` for the whole page |
+| `delay`, `timeout` | Seconds to wait before the picture (up to 30), and for everything (up to 90) |
+| `access_key` | The key, if there is one. The header `X-Access-Key` works too |
+
+Every request gets a process of its own. `--jobs N` says how many run at once, 4 by default. To listen anywhere but on your own machine it wants a key, in the environment variable `CYCLOPS_ACCESS_KEY`. Addresses in private networks are refused unless you add `--allow-private-networks`. There is no cache, no queue and no blocking of ads or cookie banners.
 
 ### Drive it with Puppeteer or Playwright
 

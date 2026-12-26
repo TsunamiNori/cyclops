@@ -18,7 +18,7 @@ const tools = fileURLToPath(new URL(".", import.meta.url));
 /** name, arguments, seconds it takes alone, and for the suites the number of tests that pass. */
 const QUICK = [
   ["pages", ["pages.mjs"], 2], ["boxes", ["boxes.mjs"], 1], ["hits", ["hits.mjs"], 1], ["mouse", ["mouse.mjs"], 1], ["frames", ["frames.mjs"], 1], ["pictures", ["pictures.mjs"], 1], ["hostile", ["hostile.mjs"], 66], ["houses", ["houses.mjs"], 28], ["shots", ["shots.mjs"], 1],
-  ["images", ["images.mjs"], 8], ["fonts", ["fonts.mjs"], 9], ["profiles", ["profiles.mjs"], 1], ["files", ["files.mjs"], 24], ["code", ["code.mjs"], 4], ["tls", ["tls.mjs"], 37], ["http2", ["http2.mjs"], 3], ["sandbox", ["sandbox.mjs"], 1], ["origins", ["origins.mjs"], 11], ["proxies", ["proxies.mjs"], 5], ["mcp", ["mcp.mjs"], 15], ["leaks", ["leaks.mjs"], 37], ["like node", ["compare_js.mjs"], 10], ["fuzz", ["fuzz_js.mjs", "1", "300"], 15], ["webcrypto", ["webcrypto.mjs"], 3],
+  ["images", ["images.mjs"], 8], ["fonts", ["fonts.mjs"], 9], ["profiles", ["profiles.mjs"], 1], ["files", ["files.mjs"], 24], ["code", ["code.mjs"], 4], ["tls", ["tls.mjs"], 37], ["http2", ["http2.mjs"], 3], ["sandbox", ["sandbox.mjs"], 1], ["origins", ["origins.mjs"], 11], ["proxies", ["proxies.mjs"], 5], ["mcp", ["mcp.mjs"], 15], ["api", ["api.mjs"], 3], ["leaks", ["leaks.mjs"], 37], ["like node", ["compare_js.mjs"], 10], ["fuzz", ["fuzz_js.mjs", "1", "300"], 15], ["webcrypto", ["webcrypto.mjs"], 3],
 ];
 const FULL = [
   ["test262", ["test262.mjs", join(DEV, "ref/test262")], 67, 40368], ["html spec", ["html_spec.mjs", join(DEV, "ref/wpt")], 1, 1875],
@@ -29,7 +29,7 @@ const FULL = [
 const NEAR = {
   "src/url": ["pages", "origins"], "src/net/tls": ["tls", "http2"], "src/net/proxy": ["proxies"], "src/net/http2": ["http2"], "src/net/hpack": ["http2"], "src/net": ["origins", "profiles", "proxies", "tls", "http2"], "src/packing": ["images", "fonts", "pages"], "src/html": ["html spec", "pages"], "src/dom": ["pages", "origins"], "src/css": ["pages", "boxes", "origins"],
   "src/layout": ["boxes", "hits", "shots", "pages"], "src/paint": ["pictures", "images", "fonts", "shots"], "src/js/tools": ["mouse", "frames", "mcp", "shots", "boxes", "pages"], "src/js": ["pages", "origins", "like node", "webcrypto", "shots"], "src/v8": ["pages", "origins", "sandbox", "like node", "profiles", "code"],
-  "src/page": ["pages", "origins", "profiles", "shots"], "src/cdp": ["houses", "origins", "shots", "mcp"], "src/mcp": ["mcp"], "src/main.blood": ["pages", "sandbox", "shots"], "src/load.blood": ["pages", "shots"], "src/fence.blood": ["sandbox"],
+  "src/page": ["pages", "origins", "profiles", "shots"], "src/cdp": ["houses", "origins", "shots", "mcp"], "src/mcp": ["mcp"], "src/api.blood": ["api"], "src/main.blood": ["pages", "sandbox", "shots", "api"], "src/load.blood": ["pages", "shots", "api"], "src/fence.blood": ["sandbox"],
 };
 const near = () => {
   const git = (...a) => execFileSync("git", a, { cwd: join(tools, ".."), encoding: "utf8" }).split("\n").filter(Boolean);

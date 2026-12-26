@@ -1,0 +1,61 @@
+// Pictures and PDFs over HTTP: what `cyclops api` answers, and what it refuses.
+//
+//   CYCLOPS=./cyclops node tools/api.mjs
+import { spawn } from "node:child_process";
+import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { createServer, request } from "node:http";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+let bad = 0, all = 0;
+const is = (name, got, want) => { all++; if (JSON.stringify(got) === JSON.stringify(want)) return; bad++; console.log(`BAD ${name}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`); };
+const site = createServer((q, a) => {
+  if (q.url === "/never") return;
+  a.setHeader("content-type", "text/html"); a.end(q.url === "/loop" ? "<script>for (;;);</script>" : `<!doctype html><body style="margin:0;background:#00f"><p id=p></p><div style="height:3000px"></div><script>p.textContent = innerWidth + "x" + innerHeight + "x" + devicePixelRatio; setTimeout(() => { p.textContent += " late"; }, 1500);</script>`);
+}).listen(0, "127.0.0.1");
+await new Promise((f) => site.on("listening", f));
+const page = `http://127.0.0.1:${site.address().port}`, folder = mkdtempSync(join(tmpdir(), "cyclops-api-test-"));
+writeFileSync(join(folder, "secret.txt"), "do not tell");
+const start = (args, env = {}) => new Promise((done, fail) => {
+  const p = spawn(process.env.CYCLOPS ?? "./cyclops", ["api", "--port", "0", ...args], { env: { ...process.env, TMPDIR: folder, ...env }, stdio: ["ignore", "ignore", "pipe"] }); let said = "";
+  p.stderr.on("data", (d) => { said += d; const m = /http:\/\/[\d.]+:(\d+)/.exec(said); if (m) done({ p, port: +m[1] }); }); p.on("exit", (code) => fail(Object.assign(new Error(said), { code })));
+});
+const ask = (port, path, { method = "GET", headers = {}, body } = {}) => new Promise((done, fail) => {
+  const q = request({ host: "127.0.0.1", port, path, method, headers: { ...(body ? { "content-length": Buffer.byteLength(body) } : {}), ...headers } }, (a) => { const parts = []; a.on("data", (d) => parts.push(d)); a.on("end", () => { const b = Buffer.concat(parts); done({ status: a.statusCode, type: a.headers["content-type"], body: b, code: /json/.test(a.headers["content-type"]) ? JSON.parse(b).error_code : undefined }); }); });
+  q.on("error", fail); q.end(body);
+});
+const query = (o) => `/take?${new URLSearchParams(o)}`, size = (b) => [b.readUInt32BE(16), b.readUInt32BE(20)], isPng = (b) => b.subarray(1, 4).toString() === "PNG";
+
+const open = await start(["--allow-private-networks", "--jobs", "3"]), walled = await start([]), locked = await start(["--allow-private-networks"], { CYCLOPS_ACCESS_KEY: "k3y" });
+const at = (o, more) => ask(open.port, query(o), more), post = (o, more = {}) => ask(open.port, "/take", { method: "POST", body: typeof o === "string" ? o : JSON.stringify(o), ...more });
+try {
+  await Promise.all([
+    (async () => { const r = await at({ url: page, format: "png", viewport_width: 400, viewport_height: 300 }); is("a picture", [r.status, r.type, isPng(r.body), size(r.body)], [200, "image/png", true, [400, 300]]); })(),
+    (async () => { const r = await at({ url: page, format: "png", viewport_width: 200, viewport_height: 100, device_scale_factor: 2, full_page: true }); is("all of the page, twice as fine", [size(r.body)[0], size(r.body)[1] > 6000], [400, true]); })(),
+    (async () => { const r = await at({ url: page }); is("jpg if nothing is said", [r.type, r.body.subarray(0, 2).toString("hex")], ["image/jpeg", "ffd8"]); })(),
+    (async () => { const r = await at({ url: page, format: "pdf" }); is("a PDF", [r.type, r.body.subarray(0, 5).toString()], ["application/pdf", "%PDF-"]); })(),
+    (async () => { const r = await at({ url: page, format: "markdown", viewport_width: 500, viewport_height: 400, device_scale_factor: 2 }); is("the page knows its window", r.body.toString().trim(), "500x400x2"); })(),
+    (async () => { const r = await at({ url: page, format: "markdown", delay: 1 }); is("delay", r.body.toString().trim().endsWith("late"), true); })(),
+    (async () => { const r = await post({ html: "<h1>Hoá đơn số 7 – “ổn”</h1>", format: "markdown" }); is("html in the body", [r.status, r.body.toString().trim()], [200, "# Hoá đơn số 7 – “ổn”"]); })(),
+    (async () => { const r = await post({ html: "<p>x", format: "png", viewport_width: 64, viewport_height: 32, full_page: false }); is("numbers and booleans in JSON", size(r.body), [64, 32]); })(),
+    (async () => { const r = await post({ html: `<iframe src="file://${folder}/secret.txt"></iframe><p id=p>-</p><script>fetch("file://${folder}/secret.txt").then((r) => r.text()).then((t) => { p.textContent = t; }, () => { p.textContent = "no"; }); fetch("file:///etc/hosts").then((r) => r.text()).then((t) => { p.textContent += t; }, () => {});</script>`, format: "html" }); is("html cannot read files", [/do not tell/.test(r.body), /localhost/.test(r.body)], [false, false]); })(),
+    (async () => { const r = await at({ url: `${page}/never`, timeout: 1 }); is("a server that never answers", [r.status, r.code], [504, "timeout_error"]); })(),
+    (async () => { const r = await at({ url: "http://127.0.0.1:1/" }); is("nobody there", [r.status, r.code], [502, "host_returned_error"]); })(),
+    (async () => { const r = await ask(walled.port, query({ url: page })); is("no private networks", [r.status, r.code], [502, "host_returned_error"]); })(),
+    ...[["no url", {}], ["url and html", { url: page, html: "x" }], ["a file", { url: `file://${folder}/secret.txt` }], ["a data: address", { url: "data:text/html,x" }], ["an option for a url", { url: "--no-sandbox" }], ["a format", { url: page, format: "../x" }], ["too wide", { url: page, viewport_width: 99999 }], ["no number", { url: page, delay: "1e9" }], ["what it does not know", { url: page, block_ads: true }]]
+      .map(async ([name, o]) => { const r = await at(o); is(`refuses ${name}`, [r.status, r.code], [400, "request_not_valid"]); }),
+    ...[["a list", "[1]"], ["half of an object", `{"url":`], ["nothing", " "]].map(async ([name, body]) => { const r = await post(body); is(`refuses ${name} as the body`, r.status, 400); }),
+    (async () => is("health, a wrong path and a wrong method", [(await ask(open.port, "/health")).status, (await ask(open.port, "/x")).status, (await ask(open.port, "/take", { method: "DELETE" })).status], [200, 404, 405]))(),
+    (async () => is("web pages may not ask without a key", [(await at({ url: page }, { headers: { origin: "http://a.com" } })).status, (await at({ url: page }, { headers: { host: "a.com" } })).status, (await at({ url: page }, { headers: { "sec-fetch-site": "cross-site" } })).status], [403, 403, 403]))(),
+    (async () => { const o = { url: page, format: "markdown" }, on = (o, h) => ask(locked.port, query(o), { headers: h }).then((r) => r.status); is("the key", [await on(o), await on({ ...o, access_key: "k3" }), await on({ ...o, access_key: "k3z" }), await on({ ...o, access_key: "k3y" }), await on(o, { "x-access-key": "k3y" })], [401, 401, 401, 200, 200]); })(),
+  ]);
+  // Clients that go away or say nothing hold up nobody for long.
+  for (let i = 0; i < 6; i++) { const s = connect(open.port, "127.0.0.1", () => { s.write("GET /take?url="); setTimeout(() => s.destroy(), 50); }); s.on("error", () => {}); }
+  const loop = at({ url: `${page}/loop`, timeout: 1 }); is("after bad clients", (await at({ url: page, format: "markdown" })).status, 200); is("a page without end is given up", (await loop).status < 600, true);
+  is("too large a body", (await ask(open.port, "/take", { method: "POST", headers: { "content-length": 99_999_999 } })).status, 413);
+  const left = readdirSync(folder, { recursive: true }).filter((n) => /out\.|page\.html/.test(n)); is("nothing stays on the disk", left, []);
+  is("others need a key", await start(["--host", "0.0.0.0"], { CYCLOPS_ACCESS_KEY: "" }).then((s) => (s.p.kill(), "started"), (e) => e.code), 2);
+} finally { for (const s of [open, walled, locked]) { s.p.removeAllListeners("exit"); s.p.kill(); } site.closeAllConnections(); site.close(); }
+console.log(`${all - bad} of ${all} answers`);
+process.exitCode = bad ? 1 : 0;
