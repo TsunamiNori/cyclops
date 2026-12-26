@@ -618,7 +618,7 @@ fn Vm.has_special(vm: Vm, node: u64) -> bool {
 
 fn acts_alone(name: str) -> bool {
     match name {
-        "script" | "style" | "link" | "img" | "iframe" | "base" | "input" | "button" | "select" | "textarea" | "option" | "details" | "dialog" => true,
+        "script" | "style" | "link" | "img" | "iframe" | "base" | "input" | "button" | "select" | "textarea" | "option" | "details" | "dialog" | "meta" => true,
         _ => name.contains("-"),
     }
 }

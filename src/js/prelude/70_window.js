@@ -291,7 +291,7 @@ host.changeSource = (e) => {
 host.onSource = (e, name, value) => { if (name === "iframe") { if (host.isConnected(e)) host.loadFrame(e); } else if (name === "script" && host.isConnected(e)) startScript(e); };
 host.attrHooks.set("href", (e, value) => { if (value !== null && isHtml(e, "link") && host.isConnected(e)) loadStyle(e); }); host.attrHooks.set("srcdoc", (e) => { if (isHtml(e, "iframe") && host.isConnected(e)) host.loadFrame(e); });
 host.startImages = (d) => { for (const e of host.byTag(d, "img")) if (!host.images.has(e)) loadImage(e); };
-host.onInsert = (e) => { const d = host.ownerOf(e); if (d !== document) { if (host.infoOf(d).frame === undefined) return; switch (host.name(e)) { case "img": if (!host.images.has(e)) loadImage(e); break; case "script": startScript(e); break; case "iframe": host.loadFrame(e); break; } return; } switch (host.name(e)) { case "script": startScript(e); break; case "link": if (!early.delete(e)) loadStyle(e); break; case "iframe": host.loadFrame(e); break; case "img": if ((has(e, "src") || has(e, "srcset") || attr(e, "alt")) && !host.images.has(e)) loadImage(e); break; case "style": later(() => host.fire(e, "load", {})); break; } };
+host.onInsert = (e) => { const d = host.ownerOf(e); if (host.name(e) === "meta") { refreshLate(e); return; } if (d !== document) { if (host.infoOf(d).frame === undefined) return; switch (host.name(e)) { case "img": if (!host.images.has(e)) loadImage(e); break; case "script": startScript(e); break; case "iframe": host.loadFrame(e); break; } return; } switch (host.name(e)) { case "script": startScript(e); break; case "link": if (!early.delete(e)) loadStyle(e); break; case "iframe": host.loadFrame(e); break; case "img": if ((has(e, "src") || has(e, "srcset") || attr(e, "alt")) && !host.images.has(e)) loadImage(e); break; case "style": later(() => host.fire(e, "load", {})); break; } };
 host.write = (doc, text) => {
   if (closed === doc && !WRITING.has(doc)) { host.log("warning", "Failed to execute 'write' on 'Document': It isn't possible to write into a document from an asynchronously-loaded external script unless it is explicitly opened."); return; }
   if (doc !== document) { writeFrame(doc, text); return; }
@@ -348,7 +348,24 @@ host.closeDocument = (doc) => {
   if (ahead === undefined) end(); else later(() => { if (OPENED.get(doc) === times) end(); });
 };
 const ready = (state) => { info.ready = state; host.fire(document, "readystatechange", {}); };
-const finishLoad = () => { if (isLoaded || loadBlockers > 0) return; isLoaded = true; ready("complete"); ask("loaded", {}); host.fire(window, "load", {}); host.fire(window, "pageshow", { persisted: false }, window.PageTransitionEvent); ask("afterLoad", {}); };
+/** The seconds and the address in `5; url=next.html`, the way the standard reads it. The address may be left out, and may have quotes. */
+const readRefresh = (text) => {
+  const m = /^[\t\n\f\r ]*(?:(\d+)[\d.]*|\.[\d.]*)(?:$|(?=[\t\n\f\r ;,])[\t\n\f\r ]*[;,]?[\t\n\f\r ]*([^]*))$/.exec(text ?? ""); if (m === null) return null;
+  const to = (m[2] ?? "").replace(/^url[\t\n\f\r ]*=[\t\n\f\r ]*/i, ""), quote = /^["']/.exec(to)?.[0];
+  return { seconds: Number(m[1] ?? 0), to: (quote ? to.slice(1).split(quote)[0] : to).trim() };
+};
+const SENT = field();
+/** Leaves the page of `d` when the time in its header or in its first `<meta http-equiv="refresh">` is up. Only the first one counts, and a sandbox without scripts has none. */
+const refresh = host.refresh = (d, header = "") => {
+  if (SENT.has(d) || host.cageAt(d) & NOT.scripts) return;
+  let found = readRefresh(header); if (found === null) for (const e of host.query(d, "meta[http-equiv]", true)) if (/^refresh$/i.test(attr(e, "http-equiv")) && (found = readRefresh(attr(e, "content"))) !== null) break;
+  if (found === null) return; const { frame, url } = host.infoOf(d), to = found.to === "" ? url : host.resolve(found.to, d); if (to === null || /^javascript:/i.test(to)) return; SENT.set(d, true);
+  host.setTimer(() => { if (!host.isLive(d)) return; if (frame === undefined) navigate(to, { replace: true }); else host.goTo(frame, to, d); }, Math.min(found.seconds * 1000, 2 ** 31 - 1), false);
+};
+for (const name of ["http-equiv", "content"]) host.attrHooks.set(name, (e) => { if (isHtml(e, "meta") && host.isConnected(e)) refreshLate(e); });
+/** A `<meta>` that came or changed after the page was loaded. */
+const refreshLate = (e) => { const d = host.ownerOf(e); if (host.infoOf(d).ready === "complete" && (d === document ? isLoaded : host.infoOf(d).frame !== undefined)) refresh(d); };
+const finishLoad = () => { if (isLoaded || loadBlockers > 0) return; isLoaded = true; ready("complete"); ask("loaded", {}); host.fire(window, "load", {}); host.fire(window, "pageshow", { persisted: false }, window.PageTransitionEvent); ask("afterLoad", {}); refresh(document, info.refresh); };
 /*
  * The page came in one piece, but a script must see it as read up to its own end. So what comes after
  * the first script that holds up the reading is taken out and kept on a tape, and comes back in the
@@ -563,7 +580,7 @@ const takeMore = () => {
 /** Who the browser is, and who a client wants it to be. */
 const introduce = (c) => { Object.assign(agent, USUAL, { userAgent: c.userAgent }, c.agent); };
 host.setHook("agent", (json) => introduce(JSON.parse(json)));
-host.setHook("start", (json) => { const c = JSON.parse(json); host.keeps = !!c.keeps; host.cage = c.cage ?? 0; host.isSealed = !!(host.cage & NOT.origin); host.isMute = !!(host.cage & NOT.scripts); if (c.base) info.base = c.base; introduce(c); if (c.view) Object.assign(view, c.view); info.referrer = c.referrer ?? ""; if (c.contentType) info.type = c.contentType; if (c.charset) info.charset = c.charset; if (c.local) host.fillStorage("local", c.local); if (c.session) host.fillStorage("session", c.session); if (c.name) window.name = c.name; if (c.worker) { host.beWorker(c.worker); return; } own({ postMessage: deliver(window) }); /* not in the image: a function of V8 that holds one would hold another window there */ for (const k of ["window", "document", "top"]) defineProperty(window, k, { configurable: false }); host.join(c); });
+host.setHook("start", (json) => { const c = JSON.parse(json); host.keeps = !!c.keeps; host.cage = c.cage ?? 0; host.isSealed = !!(host.cage & NOT.origin); host.isMute = !!(host.cage & NOT.scripts); if (c.base) info.base = c.base; introduce(c); if (c.view) Object.assign(view, c.view); info.referrer = c.referrer ?? ""; info.refresh = c.refresh; if (c.contentType) info.type = c.contentType; if (c.charset) info.charset = c.charset; if (c.local) host.fillStorage("local", c.local); if (c.session) host.fillStorage("session", c.session); if (c.name) window.name = c.name; if (c.worker) { host.beWorker(c.worker); return; } own({ postMessage: deliver(window) }); /* not in the image: a function of V8 that holds one would hold another window there */ for (const k of ["window", "document", "top"]) defineProperty(window, k, { configurable: false }); host.join(c); });
 host.setHook("run", start);
 /** The page is about to be left for another one. */
 host.setHook("leave", () => { const e = new window.BeforeUnloadEvent("beforeunload", { cancelable: true }); host.dispatch(window, host.trust(e)); host.fire(window, "pagehide", { persisted: false }, window.PageTransitionEvent); host.fire(document, "visibilitychange", { bubbles: true }); host.fire(window, "unload", {}); });

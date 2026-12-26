@@ -164,6 +164,16 @@ const PAGES = [
   { name: "lengths, heights and new documents in a page of the old kind", isOld: true, html: `<style>p { width: 90 }</style><p id="a" style="height: 40; line-height: 2">x</p>`,
     ask: `(() => { const was = [a.offsetWidth, a.offsetHeight, a.offsetTop, document.documentElement.clientHeight === innerHeight, document.body.offsetHeight === innerHeight - 24]; a.style.width = "50"; a.style.margin = "1 2"; a.style.zIndex = "3"; a.style.border = "3 solid"; const d = document.implementation.createHTMLDocument(""), n = new DOMParser().parseFromString("<b class=Q>", "text/html"); d.body.innerHTML = "<b class=Q>"; return [...was, a.style.cssText, CSS.supports("width", "5"), d.compatMode, d.querySelector(".q"), n.compatMode, n.querySelector(".q") !== null]; })()`,
     want: [90, 40, 8, true, true, "height: 40px; line-height: 2; width: 50px; margin: 1px 2px; z-index: 3;", false, "CSS1Compat", null, "BackCompat", true] },
+  // <meta http-equiv="refresh"> and the Refresh header
+  ...[["to an address", `<meta http-equiv="refresh" content="0; url=/arrived?a">`, "?a"], ["in capitals, with quotes and no space", `<META HTTP-EQUIV=Refresh CONTENT="0;URL='/arrived?b'">`, "?b"], ["with a comma and no url=", `<meta http-equiv=refresh content="0, /arrived?c">`, "?c"],
+    ["the first that has a time counts", `<meta http-equiv=refresh content="soon"><meta http-equiv=refresh content="0;url=/arrived?d"><meta http-equiv=refresh content="0;url=/arrived?no">`, "?d"],
+    ["written by a script after the page was loaded", `<script>onload = () => setTimeout(() => { const m = document.createElement("meta"); m.httpEquiv = "refresh"; m.content = "0;url=/arrived?e"; document.head.append(m); }, 5);</script>`, "?e"],
+    ["after half a second", `<meta http-equiv=refresh content="0.5;url=/arrived?f">`, "?f"]].map(([name, html, want]) => ({ name: `refresh: ${name}`, html, ask: `[location.pathname, location.search, history.length]`, want: ["/arrived", want, 1] })),
+  ...[["in <noscript>", `<noscript><meta http-equiv=refresh content="0;url=/arrived"></noscript>`], ["in a template", `<template><meta http-equiv=refresh content="0;url=/arrived"></template>`], ["to a script", `<meta http-equiv=refresh content="0;url=javascript:document.title='bad'">`],
+    ["later than fetch waits", `<meta http-equiv=refresh content="60;url=/arrived">`], ["without a time", `<meta http-equiv=refresh content="url=/arrived">`], ["5x is no time", `<meta http-equiv=refresh content="0x;url=/arrived">`]].map(([name, html]) => ({ name: `no refresh: ${name}`, html, ask: `[location.pathname.startsWith("/page/"), document.title]`, want: [true, "x"] })),
+  { name: "refresh: the header of an answer", html: `<script>location = "/sent-on";</script>`, ask: `[location.pathname, location.search]`, want: ["/arrived", "?header"] },
+  { name: "refresh in frames", html: `<iframe id="a" src="/sends-on"></iframe><iframe id="b" sandbox="allow-same-origin" src="/sends-on"></iframe>`, ask: `[a.contentWindow.location.pathname, b.contentWindow.location.pathname, location.pathname.startsWith("/page/")]`, want: ["/arrived", "/sends-on", true] },
+  { name: "refresh to itself comes to an end", html: `<p>again</p><meta http-equiv=refresh content="0">`, ask: `document.querySelector("p").textContent`, want: "again" },
 ];
 // The same page in parts, with a pause after each: what is here runs, and the end is as if it had come at once.
 const TREES = [`<script>log = []; const see = () => log.push([...a.shadowRoot?.childNodes ?? []].filter((n) => n.localName !== "script").map((n) => n.textContent).join(""));</script><div id="a">`, `li<template shadowrootmode="open">one<script>see()</script>`, ` two`, `<b>th`, `ree</b><script src="/one.js"></script><script>see()</script><slot></slot></template>ght</div><script>see()</script>`];
@@ -176,6 +186,7 @@ PAGES.push({ name: "a shadow tree in parts", parts: TREES, ask: `[...log, a.text
 
 // Pages of another origin (the server also answers as "localhost"), for frames.
 const INNER = {
+  "/arrived": "<p>arrived</p>", "/sends-on": `<meta http-equiv="refresh" content="0;url=/arrived?frame">`, "/sent-on": "<p>on</p>",
   "/echo": `<p>inner</p><script>onmessage = (e) => { const v = e.data; if (v?.port) { e.ports[0].onmessage = (m) => e.ports[0].postMessage(["over the port", m.data]); return; } e.source.postMessage({ got: v, kinds: v instanceof Object && Object.values(v).map((x) => Object.prototype.toString.call(x)), from: e.origin === document.referrer.replace(/\\/[^/]*$/, "").replace(/\\/page$/, ""), isParent: e.source === parent }, e.origin); }; parent.postMessage("ready", "*");</script>`,
   "/same": `<p id="p">still</p><script>p.textContent = "moved"; localStorage.setItem("from", "frame"); parent.postMessage([location.pathname, document.referrer.includes("/page/")], location.origin);</script>`,
   "/modules": `<script type="importmap">{"imports":{"it":"/list.js"}}</script><script type="module">import { list } from "it"; list.push("inner"); parent.log.push([frameElement.id, this === undefined, import.meta.url === location.href, list, document.readyState]);
@@ -204,6 +215,7 @@ const inParts = async (response, { parts, packing }) => {
 const server = createServer((request, response) => {
   const path = request.url.split("?")[0], n = /^\/page\/(\d+)$/.exec(path)?.[1], file = FILES[path];
   const port = server.address().port, inner = INNER[path];
+  if (path === "/sent-on") response.setHeader("refresh", "0;url=/arrived?header");
   if (inner !== undefined) { response.setHeader("content-type", "text/html"); response.end(`<!doctype html><body>${inner.replaceAll("PORT", port)}`); return; }
   if (path === "/slow.css") { setTimeout(() => { response.setHeader("content-type", "text/css"); response.end("p { height: 33px; margin: 0 }"); }, 150); return; }
   if (n === undefined && file === undefined) { response.statusCode = 404; response.end(); return; }

@@ -238,12 +238,12 @@ host.runInFrame = (d, scripts) => { inLine(d, scripts.filter(runs).map((s) => jo
 /** Runs the page in a frame from its start to its `load`. One that leaves for another page before has none, and then `tell` is not called. */
 const runPage = (f, isNow, tell, done) => {
   const d = f.document, about = host.infoOf(d), scripts = host.query(d, "script", true, true).filter(runs), isLast = (s) => host.scripts.kindOf(s) === "module" || host.scripts.hasSource(s) && (has(s, "defer") || has(s, "async")), inner = host.query(d, "iframe", true, true), onLoad = !!d.body && has(d.body, "onload") && host.mayRun(d);
-  if (scripts.length === 0 && inner.length === 0 && f.world === undefined && !onLoad) { tell(); done(); isLoaded(f); return; }
+  if (scripts.length === 0 && inner.length === 0 && f.world === undefined && !onLoad) { tell(); done(); isLoaded(f); host.refresh(d); return; }
   const say = (state) => { about.ready = state; host.fire(d, "readystatechange", {}); }, step = (what) => (next) => { if (f.document === d && f.left !== d) what(); next(); };
   about.ready = "loading"; for (const e of inner) loadFrame(e);
   inLine(d, [...scripts.filter((s) => !isLast(s)).map((s) => jobFor(d, s, isNow)), step(() => say("interactive")), ...scripts.filter(isLast).map((s) => jobFor(d, s, isNow)),
     step(() => { host.fire(d, "DOMContentLoaded", { bubbles: true }); }), whenFramed(d),
-    step(() => { say("complete"); if (f.world !== undefined || onLoad) host.fire(worldOf(f), "load", {}); }), step(tell), (next) => { done(); if (f.document === d) isLoaded(f); next(); }]);
+    step(() => { say("complete"); if (f.world !== undefined || onLoad) host.fire(worldOf(f), "load", {}); }), step(tell), (next) => { done(); if (f.document === d) isLoaded(f); if (f.left !== d) host.refresh(d); next(); }]);
 };
 /** `document.close()` of a frame that was written into. */
 host.frameClosed = (d) => { inLine(d, [(next) => { const { world, frame } = host.infoOf(d); if (world !== undefined) { host.fire(d, "DOMContentLoaded", { bubbles: true }); host.fire(world, "load", {}); } if (frame !== undefined) later(() => loaded(frame.element)); next(); }]); };
