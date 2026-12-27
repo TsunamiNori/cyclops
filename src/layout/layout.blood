@@ -1340,6 +1340,12 @@ pub fn Layout.box_of(l: Layout, node: u64) -> Option<(Rect, f64)> {
     if node < l.placed.len() && l.placed[node].run == l.runs { .Some((l.placed[node].rect, l.placed[node].scroll)) } else { .None }
 }
 
+/// How wide a text is in the letters of an element.
+pub fn Layout.width_in(mut l: Layout, doc: cyclops.dom.Document, node: u64, text: str) -> f64 {
+    let look = l.look(doc, node)
+    l.styles.text_width(text, look.type)
+}
+
 pub fn Layout.spots_of(l: Layout, node: u64) -> Vec<Spot> { if node < l.texts.len() && l.texts[node].0 == l.runs { [s for s in l.spots[l.texts[node].1] if s.len > 0] } else { [] } }
 
 /// How wide or high an element is without its padding and border.

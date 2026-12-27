@@ -10,6 +10,10 @@ const ELEMENT = 1, TEXT = 3, DOCUMENT = 9, DOCTYPE = 10, FRAGMENT = 11;
 const { holds } = host, isInside = (n, top) => n === top || !isAttr(n) && !isAttr(top) && holds(top, n);
 const wants = (n, args, what) => { if (args.length < n) throw new TypeError(`Failed to execute '${what}': ${n} argument${n > 1 ? "s" : ""} required, but only ${args.length} present.`); };
 
+/** Whether white space in a text is shown as one space each. */
+const collapses = (n) => { const e = host.parentElement(n); return e !== null && !/^(pre$|pre-wrap|break)/.test(window.getComputedStyle(e).whiteSpace); };
+/** How far from the start of a piece `t` of a text the letter at `i` begins. */
+const along = (n, t, i) => { if (i <= t.at) return 0; const end = t.at + t.length; if (i >= end) return t.width; const text = host.data(n).slice(t.at, i); return Math.min(t.width, host.widthIn(host.parentElement(n), collapses(n) ? text.replace(/[\t\n\f\r ]+/g, " ") : text)); };
 /** Where one place is, seen from another: -1 before it, 0 there, 1 behind it. Both are in one tree. */
 const compare = (a, i, b, j) => {
   if (a === b) return Math.sign(i - j);
@@ -102,7 +106,7 @@ class Range extends AbstractRange {
       if (isText(n)) { if (n !== common && !touches(s, n)) return; const from = n === s.a ? s.i : 0, end = n === s.b ? s.j : Infinity, box = host.parentElement(n);
         // Text of a drawing has no lines, only the box of the element that it is in.
         if (box instanceof SVGElement && host.space(box) !== 0) { const r = host.rectOf(box), each = r.width / Math.max(1, host.data(n).length); if (r.width > 0) out.push(new DOMRect(r.x + from * each, r.y, (Math.min(end, host.data(n).length) - from) * each, r.height)); return; }
-        for (const t of host.spotsOf(n)) { const a = Math.max(from, t.at) - t.at, b = Math.min(end, t.at + t.length) - t.at; if (b < a || (b === a && !isEmpty)) continue; const each = t.width / Math.max(1, t.length); out.push(host.seenRect(n, t.x + a * each, t.y, (b - a) * each, t.height)); } return; }
+        for (const t of host.spotsOf(n)) { const a = Math.max(from, t.at), b = Math.min(end, t.at + t.length); if (b < a || (b === a && !isEmpty)) continue; const x = along(n, t, a); out.push(host.seenRect(n, t.x + x, t.y, along(n, t, b) - x, t.height)); } return; }
       for (const c of childrenOf(n)) { if (n === common && (n === s.a && indexOf(c) < s.i || n === s.b && indexOf(c) >= s.j)) continue; if (host.kind(c) === ELEMENT && !holds(c, s.a) && !holds(c, s.b) && host.hasBox(c) && touches(s, c)) out.push(host.rectOf(c)); else walk(c); }
     };
     walk(common); return out;
@@ -120,9 +124,81 @@ platform(StaticRange);
 
 const caretKey = {}; class CaretPosition { constructor(key, n, i) { if (key !== caretKey) throw new TypeError("Illegal constructor"); this.offsetNode = n; this.offset = i; } getClientRect() { const r = new Range(); r.setStart(this.offsetNode, this.offset); r.collapse(true); return r.getClientRects()[0] ?? null; } } platform(CaretPosition);
 const textsIn = (e, out = []) => { for (const c of host.shown(e)) if (host.kind(c) === TEXT) out.push(c); else textsIn(c, out); return out; };
-const caretAt = (x, y, d = document) => { const e = host.elementsAt(d, x, y)[0]; if (e === undefined) return null; const s = host.scrollOf(e), [px, py] = host.unmovedAt(e, x + s.x, y + s.y); let best = null; for (const n of textsIn(e)) for (const t of host.spotsOf(n)) { const dy = py < t.y ? t.y - py : py > t.y + t.height ? py - t.y - t.height : 0, dx = px < t.x ? t.x - px : px > t.x + t.width ? px - t.x - t.width : 0, d = dy * 1000 + dx; if (best === null || d < best[0]) best = [d, n, t.at + Math.min(t.length, Math.max(0, Math.round((px - t.x) / Math.max(t.width / Math.max(1, t.length), 0.01))))]; } return best === null ? [e, 0] : [best[1], Math.min(best[2], sizeOf(best[1]))]; };
+/** The place between two letters of a piece that is nearest to `x`. */
+const nearest = (n, t, x) => { let low = t.at, high = t.at + t.length; while (low < high) { const m = (low + high) >> 1; if (t.x + (along(n, t, m) + along(n, t, m + 1)) / 2 <= x) low = m + 1; else high = m; } return low; };
+const caretAt = (x, y, d = document) => { const e = host.elementsAt(d, x, y)[0]; if (e === undefined) return null; const s = host.scrollOf(e), [px, py] = host.unmovedAt(e, x + s.x, y + s.y); let best = null; for (const n of textsIn(e)) for (const t of host.spotsOf(n)) { const dy = py < t.y ? t.y - py : py > t.y + t.height ? py - t.y - t.height : 0, dx = px < t.x ? t.x - px : px > t.x + t.width ? px - t.x - t.width : 0, d = dy * 1000 + dx; if (best === null || d < best[0]) best = [d, n, t]; } return best === null ? [e, 0] : [best[1], Math.min(nearest(best[1], best[2], px), sizeOf(best[1]))]; };
 host.caretAt = caretAt;
 def(window.Document.prototype, { caretPositionFromPoint(x, y) { const c = caretAt(+x, +y); return c === null ? null : new CaretPosition(caretKey, c[0], c[1]); }, caretRangeFromPoint(x = 0, y = 0) { const c = caretAt(+x, +y); if (c === null) return null; const r = new Range(); r.setStart(c[0], c[1]); r.collapse(true); return r; } });
+
+// Where a caret can stand
+
+const isBlockBox = (e) => !/^(inline|contents|ruby|none)/.test(host.displayOf(e)), ATOMS = /^(img|input|button|canvas|svg|video|audio|textarea|select|iframe|object|embed|hr)$/;
+/** The outermost element around `n` that can be edited, or the body. */
+const editorOf = (n) => { let top = null; for (let e = host.kind(n) === ELEMENT ? n : host.parentElement(n); e !== null; e = host.parentElement(e)) { const v = e.getAttribute("contenteditable"); if (v === "false") break; if (v !== null) top = e; } return top; };
+const inLine = (a, b) => { const m = a.y + a.height / 2, k = b.y + b.height / 2; return m >= b.y && m <= b.y + b.height || k >= a.y && k <= a.y + a.height; };
+/**
+ * What a caret passes in `top`, in order: letters, line breaks, pictures, and the edges between blocks.
+ * A caret stands between two of them, so its place is a number. White space that is not shown is not in it.
+ */
+class Stops {
+  constructor(top) {
+    this.top = top; this.all = []; this.first = { at: [top, 0], ...host.rectOf(top).toJSON() }; host.layOut(top);
+    // `edge`: a block began or ended since the last thing. `br`: a break that may be the last of its block, and then nobody passes it.
+    let edge = null, br = null, any = false;
+    const come = (at, box) => { if (!any) { this.first = { at, x: box.x, y: box.y, width: 0, height: box.height }; any = true; } else if (edge !== null) { this.all.push({ kind: "edge", from: edge.at ?? at, to: at, after: box }); br = null; } else if (br !== null) { br.after = box; this.all.push(br); br = null; } edge = null; };
+    const put = (kind, from, to, box) => { come(from, box); this.all.push({ kind, from, to, x: box.x, y: box.y, width: box.width, height: box.height, t: box.t }); };
+    const letters = (n) => {
+      const text = host.data(n); let last = null;
+      for (const t of host.spotsOf(n)) {
+        // The space at which a line was broken. The layout may count it to the next line.
+        if (last !== null && !inLine(last, t)) { if (text[t.at] === " " && t.length > 1) { t.at++; t.length--; } if (t.at > last.end) put("gap", [n, last.end], [n, t.at], { x: last.x + last.width, y: last.y, width: 0, height: last.height }); }
+        const piece = text.slice(t.at, t.at + t.length), one = (i, size) => put("letter", [n, t.at + i], [n, t.at + i + size], { x: t.x, y: t.y, width: 0, height: t.height, t });
+        if (/^[\x21-\x7e]*( [\x21-\x7e]+)* ?$/.test(piece)) for (let i = 0; i < piece.length; i++) one(i, 1); else { const isLoose = collapses(n); for (const g of isLoose ? piece.matchAll(/[\t\n\f\r ]+|[^\t\n\f\r ]+/g) : [{ 0: piece, index: 0 }]) if (isLoose && /^[\t\n\f\r ]/.test(g[0])) one(g.index, g[0].length); else for (const c of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(g[0])) one(g.index + c.index, c.segment.length); }
+        last = { ...t, end: t.at + t.length };
+      }
+    };
+    const walk = (e) => { let i = -1; for (const c of childrenOf(e)) {
+      i++; if (isText(c)) { letters(c); continue; } if (host.kind(c) !== ELEMENT) continue; const name = host.name(c);
+      if (name === "br") { const box = host.hasBox(c) ? host.rectOf(c) : host.rectOf(e); come([e, i], box); br = { kind: "br", from: [e, i], to: [e, i + 1] }; continue; }
+      if (host.displayOf(c) === "none") continue;
+      if (ATOMS.test(name) || c.getAttribute("contenteditable") === "false") { put("atom", [e, i], [e, i + 1], host.rectOf(c)); continue; }
+      const block = isBlockBox(c); if (block) edge ??= { at: null }; if (block && edge.at === null) edge.at = [c, 0]; walk(c); if (block) edge = { at: null };
+    } };
+    walk(top); edge = null;
+  }
+  /** The node and the place in it. At the end of a letter rather than before the next, as typing goes on there. */
+  placeOf(k) { const before = this.all[k - 1], next = this.all[k]; if (before?.kind === "letter" || before?.kind === "gap") return before.to; if (next?.kind === "letter") return next.from; return before === undefined ? this.first.at : before.to; }
+  numberOf(n, i) { let low = 0, high = this.all.length; while (low < high) { const m = (low + high) >> 1, [a, j] = this.all[m].from, c = compare(n, i, a, j); if (c > 0 || c === 0 && this.all[m].kind === "edge") low = m + 1; else high = m; } return low; }
+  boxOf(k) {
+    const before = this.all[k - 1], next = this.all[k]; if (before === undefined) return this.first; if (before.kind === "edge" || before.kind === "br") return before.after;
+    if (before.kind === "gap" && next !== undefined && next.kind !== "edge" && next.kind !== "br") return { x: next.x, y: next.y, width: 0, height: next.height };
+    return { x: before.t === undefined ? before.x + before.width : before.x + along(before.to[0], before.t, before.to[1]), y: before.y, width: 0, height: before.height };
+  }
+  startOf(k) { const line = this.boxOf(k); while (k > 0 && inLine(this.boxOf(k - 1), line)) k--; return k; }
+  endOf(k) { const line = this.boxOf(k), end = this.all.length; while (k < end && inLine(this.boxOf(k + 1), line)) k++; return k; }
+  /** The place in the line above or below that is nearest to `x`, of two as near the first. */
+  nextLine(k, by, x) { let at = by < 0 ? this.startOf(k) - 1 : this.endOf(k) + 1; if (at < 0 || at > this.all.length) return k; const end = by < 0 ? this.startOf(at) : this.endOf(at); let best = at; for (; ; at += by) { if (Math.abs(this.boxOf(at).x - x) < Math.abs(this.boxOf(best).x - x) - by * 0.1) best = at; if (at === end) return best; } }
+  nextWord(k, by) { const isWord = (i) => { const t = this.all[i]; return t?.kind === "letter" && /[\p{L}\p{N}\p{M}_]/u.test(host.data(t.from[0]).slice(t.from[1], t.to[1])); }, at = (i) => by < 0 ? i - 1 : i, isIn = (i) => at(i) >= 0 && at(i) < this.all.length; while (isIn(k) && !isWord(at(k))) k += by; while (isIn(k) && isWord(at(k))) k += by; return k; }
+  move(k, by, unit, x) {
+    const end = this.all.length, isBreak = (i) => this.all[i].kind === "edge" || this.all[i].kind === "br";
+    switch (unit) {
+      case "character": return Math.min(end, Math.max(0, k + by)); case "word": return this.nextWord(k, by); case "line": return this.nextLine(k, by, x);
+      case "lineboundary": if (by < 0) return this.startOf(k); k = this.endOf(k); return this.all[k]?.kind === "gap" ? k + 1 : k;
+      case "documentboundary": return by < 0 ? 0 : end;
+      case "paragraph": case "paragraphboundary": if (unit === "paragraph") k = Math.min(end, Math.max(0, k + by)); if (by < 0) while (k > 0 && !isBreak(k - 1)) k--; else while (k < end && !isBreak(k)) k++; return k;
+      default: return k;
+    }
+  }
+}
+/** What a place alone does not tell: how far along the line the caret was before it went up or down through shorter ones, and whether it is at the end of a line rather than at the start of the next. */
+let last = null;
+Object.assign(host, { editorOf, stopsIn: (top) => new Stops(top), moveCaret(s, extend, by, unit) {
+  const n = s.focusNode; if (n === null) return; const stops = new Stops(editorOf(n) ?? (host.ownerOf(n).body ?? n)); let from = stops.numberOf(n, s.focusOffset);
+  if (!extend && !s.isCollapsed) { const a = stops.numberOf(s.anchorNode, s.anchorOffset); from = by < 0 ? Math.min(a, from) : Math.max(a, from); if (unit === "character") { s.collapse(...stops.placeOf(from)); return; } }
+  const was = last !== null && last.n === n && last.i === s.focusOffset ? last : null, isLine = unit === "line"; if (was?.isEnd && unit.startsWith("line")) from--;
+  const x = isLine ? was?.x ?? stops.boxOf(from).x : undefined, to = stops.move(from, by, unit, x), [m, i] = stops.placeOf(to);
+  if (extend) s.extend(m, i); else s.collapse(m, i); last = { n: m, i, x, isEnd: unit === "lineboundary" && by > 0 && stops.all[to - 1]?.kind === "gap" };
+} });
 
 // What is selected
 
@@ -145,7 +221,7 @@ class Selection {
   extend(n, i = 0) { wants(1, arguments, "extend' on 'Selection"); needNode(n, "extend"); if (host.deepRootOf(n) !== document) return; this.#need("extend"); checkPlace(n, i >>> 0); const a = this.anchorNode, j = this.anchorOffset; if (rootOf(n) !== rootOf(a)) { this.collapse(n, i); return; } this.setBaseAndExtent(a, j, n, i); }
   setBaseAndExtent(a, i, b, j) { wants(4, arguments, "setBaseAndExtent' on 'Selection"); i = i >>> 0; j = j >>> 0; checkPlace(needNode(a, "setBaseAndExtent"), i); checkPlace(needNode(b, "setBaseAndExtent"), j); if (host.deepRootOf(a) !== document || host.deepRootOf(b) !== document) return; const back = compare(a, i, b, j) > 0; this.#set(new Range(KEY, back ? followed(b, j, a, i) : followed(a, i, b, j)), back); }
   containsNode(n, partly = false) { needNode(n, "containsNode"); const r = this.#now; if (r === null || rootOf(n) !== document) return false; const s = stateOf(r), p = parentOf(n); if (p === null) return partly; const i = indexOf(n); return partly ? touches(s, n) : compare(p, i, s.a, s.i) >= 0 && compare(p, i + 1, s.b, s.j) <= 0; }
-  deleteFromDocument() { const r = this.#now; if (r !== null) empty(stateOf(r)); } modify() {} toString() { return this.#now?.toString() ?? ""; }
+  deleteFromDocument() { const r = this.#now; if (r !== null) empty(stateOf(r)); } modify(alter, direction, unit) { if (this.#now === null) return; const by = { forward: 1, right: 1, backward: -1, left: -1 }[String(direction).toLowerCase()], how = String(alter).toLowerCase(); if (by !== undefined && /^(move|extend)$/.test(how)) host.moveCaret(this, how === "extend", by, String(unit).toLowerCase()); } toString() { return this.#now?.toString() ?? ""; }
 }
 platform(Selection);
 const selection = new Selection(SELECTION);
