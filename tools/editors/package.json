@@ -1,0 +1,20 @@
+{ "private": true, "description": "The editors that tools/editors.mjs tries", "type": "module", "dependencies": {
+ "draft-js": "0.11.7",
+ "react": "18.3.1",
+ "react-dom": "18.3.1",
+ "lexical": "0.54.0",
+ "@lexical/rich-text": "0.54.0",
+ "@lexical/history": "0.54.0",
+ "prosemirror-state": "1.4.4",
+ "prosemirror-view": "1.45.0",
+ "prosemirror-model": "1.26.0",
+ "prosemirror-schema-basic": "1.2.5",
+ "prosemirror-schema-list": "1.6.1",
+ "prosemirror-example-setup": "1.2.4",
+ "slate": "0.148.4",
+ "slate-dom": "0.148.3",
+ "slate-react": "0.148.2",
+ "slate-history": "0.148.1",
+ "quill": "2.0.3",
+ "esbuild": "0.28.2"
+} }

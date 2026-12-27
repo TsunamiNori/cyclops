@@ -154,8 +154,21 @@ class Navigator {
   javaEnabled() { return false; } sendBeacon(url, data = undefined) { return host.beacon(url, data); } vibrate() { return false; } registerProtocolHandler() {} share() { return Promise.reject(fault("NotAllowedError", "Must be handling a user gesture to perform a share request.")); } canShare() { return false; } getGamepads() { return []; }
 }
 const LANGUAGES = {}, PLUGINS = Object.assign(Object.create({ item: () => null, namedItem: () => null, refresh() {}, [Symbol.iterator]: Array.prototype.values }), {}); defineProperty(PLUGINS, "length", { value: 0 });
-platform(Navigator); let clip = "";
-const clipboard = Object.assign(new EventTarget(), { readText: () => Promise.resolve(clip), writeText: (t) => { clip = String(t); return Promise.resolve(); }, read: () => Promise.resolve([]), write: () => Promise.resolve() });
+platform(Navigator);
+// The clipboard belongs to the page: nothing goes to that of the machine, and nothing comes from there. `57_editing.js` copies and pastes with it.
+class ClipboardItem {
+  #items = new Map(); #style;
+  constructor(items, o = undefined) { if (!isObject(items) || Object.keys(items).length === 0) throw new TypeError("Failed to construct 'ClipboardItem': Empty dictionary argument"); for (const k of Object.keys(items)) this.#items.set(k.toLowerCase(), items[k]); this.#style = o?.presentationStyle ?? "unspecified"; }
+  get types() { return Object.freeze([...this.#items.keys()]); } get presentationStyle() { return this.#style; }
+  async getType(type) { type = String(type).toLowerCase(); if (!this.#items.has(type)) throw fault("NotFoundError", "Failed to execute 'getType' on 'ClipboardItem': The type was not found"); const v = await this.#items.get(type); return typeof v === "string" ? new window.Blob([v], { type }) : v; }
+  static supports(type) { return /^(text\/(plain|html)|image\/(png|svg\+xml)|web .+)$/.test(String(type)); }
+}
+platform(ClipboardItem);
+const clipboard = Object.assign(new EventTarget(), {
+  async readText() { const v = host.clipboard.items.get("text/plain"); return v === undefined ? "" : v; }, async writeText(t) { host.clipboard.items = new Map([["text/plain", String(t)]]); },
+  async read() { const { items } = host.clipboard; return items.size === 0 ? [] : [new ClipboardItem(Object.fromEntries([...items].map(([type, v]) => [type, typeof v === "string" ? new window.Blob([v], { type }) : v])))]; },
+  async write(list) { const items = new Map(); for (const item of list) for (const type of item.types) { const v = await item.getType(type); items.set(type, type.startsWith("text/") ? await v.text() : v); } host.clipboard.items = items; },
+});
 const permissions = { query: ({ name }) => Promise.resolve(Object.assign(new EventTarget(), { name, state: name === "notifications" ? "denied" : "prompt", onchange: null })) };
 const storage = { estimate: () => Promise.resolve({ quota: 5242880, usage: 0 }), persist: () => Promise.resolve(false), persisted: () => Promise.resolve(false) };
 const mediaDevices = Object.assign(new EventTarget(), { enumerateDevices: () => Promise.resolve([]), getUserMedia: () => Promise.reject(fault("NotFoundError", "Requested device not found")), getDisplayMedia: () => Promise.reject(fault("NotAllowedError", "Permission denied")), getSupportedConstraints: () => ({}) });

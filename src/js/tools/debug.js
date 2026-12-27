@@ -9,6 +9,7 @@ const { ask, attr, isHtml, parentElement: above } = host;
 const { JSON } = host;
 const { document, Error, Map, Object, Promise, Reflect, String, Array } = window;
 const { getPrototypeOf, getOwnPropertyDescriptor } = Object;
+const { editing } = host, { isField, textOf, spanOf, stepFrom, boxOf, place } = editing;
 const then = Promise.prototype.then, call = Reflect.apply;
 const setup = { generation: "0" };
 /** The window of the frame that the command is for. `undefined`: the page itself. */
@@ -284,7 +285,6 @@ const cross = (old, target, p) => {
   for (const e of now.reverse()) if (!was.includes(e)) for (const t of ["pointerenter", "mouseenter"]) mouse(e, t, p, { bubbles: false, cancelable: false, relatedTarget: old });
 };
 const focusFrom = (target) => { for (let e = target; e !== null; e = above(e)) if (host.canFocus(e) || host.hasAttr(e, "tabindex")) { if (host.focusedElement() !== e) e.focus(); return e; } if (host.focusedElement() !== null) host.moveFocus(null); return null; };
-const isEditable = (e) => { for (; e !== null; e = above(e)) { const v = attr(e, "contenteditable"); if (v !== null) return v !== "false" ? e : null; } return null; };
 const scrollBy = (target, dx, dy) => { for (let e = target; e !== null; e = above(e)) { const d = host.ownerOf(e); if (e === d.scrollingElement) break; const o = window.getComputedStyle(e).overflowY; if (o === "auto" || o === "scroll") { const { scrollTop, scrollLeft } = e; e.scrollTop += dy; e.scrollLeft += dx; if (e.scrollTop !== scrollTop || e.scrollLeft !== scrollLeft) return; } } const w = windowOf(target), { scrollX, scrollY } = w; w.scrollBy(dx, dy); if (w.scrollX === scrollX && w.scrollY === scrollY && w !== window) scrollBy(host.infoOf(host.ownerOf(target)).frame.element, dx, dy); };
 const nearestCommon = (a, b) => { const p = path(a); return path(b).find((e) => p.includes(e)) ?? null; };
 
@@ -293,7 +293,7 @@ const nearestCommon = (a, b) => { const p = path(a); return path(b).find((e) => 
 /** The place under the mouse: a letter in a field, or a node and a place in it. */
 const spotAt = (e, x, y) => {
   const by = host.outerOf(e), s = host.scrollOf(e); x -= by.x; y -= by.y;
-  if (isField(e)) { const v = textOf(e), text = isHtml(e, "input") && e.type === "password" ? "•".repeat(v.length) : v, [px, py] = host.unmovedAt(e, x + s.x, y + s.y); host.layOut(e); return host.letterIn(e, text, px, py); }
+  if (isField(e)) { const v = textOf(e), text = isHtml(e, "input") && e.type === "password" ? "\u2022".repeat(v.length) : v, [px, py] = host.unmovedAt(e, x + s.x, y + s.y); host.layOut(e); return host.letterIn(e, text, px, py); }
   let at = host.caretAt(x, y, host.ownerOf(e)); if (at === null) return null;
   // Where there is no text yet, an editor wants the caret in its innermost block.
   while (host.kind(at[0]) === 1 && at[1] === 0) { const c = host.children(at[0])[0]; if (c === undefined || host.kind(c) !== 1 || /^(br|img|input|canvas|svg|video|button|textarea|select)$/.test(host.name(c))) break; at = [c, 0]; }
@@ -303,7 +303,7 @@ const wordIn = (text, at) => {
   const from = Math.max(0, at - 200), piece = text.slice(from, at + 200); if (piece === "") return [at, at];
   const found = new Intl.Segmenter(undefined, { granularity: "word" }).segment(piece).containing(Math.min(at - from, piece.length - 1)); return [from + found.index, from + found.index + found.segment.length];
 };
-const canSelect = (e) => { for (let x = e; x !== null; x = above(x)) { if (isEditable(x) !== null) return true; if (isHtml(x, "button", "select", "option") || attr(x, "draggable") === "true") return false; } return !/^none/.test(window.getComputedStyle(e).userSelect); };
+const canSelect = (e) => { for (let x = e; x !== null; x = above(x)) { if (boxOf(x) !== null) return true; if (isHtml(x, "button", "select", "option") || attr(x, "draggable") === "true") return false; } return !/^none/.test(window.getComputedStyle(e).userSelect); };
 const spanTo = (e, a, b, back) => { if (a === b) host.caret.set(e, [a, a, "none"]); else host.span(e, a, b, back ? "backward" : "forward"); };
 const pressAt = (target, field, p) => {
   pointer.drag = null; const e = isField(field ?? null) ? field : null; if (e === null && !canSelect(target)) return;
@@ -353,154 +353,44 @@ const input = {
   "Input.emulateTouchFromMouseEvent"(p) { return input["Input.dispatchMouseEvent"](p); },
   "Input.dispatchKeyEvent"(p) {
     host.onPress(true);
-    const target = host.focusedElement() ?? document.body ?? document.documentElement, key = p.key ?? p.text ?? "", init = { bubbles: true, cancelable: true, composed: true, view: windowOf(target), key, code: p.code ?? "", location: p.location ?? 0, repeat: !!p.autoRepeat, keyCode: p.windowsVirtualKeyCode ?? 0, which: p.windowsVirtualKeyCode ?? 0, ...flags(p) };
+    const target = host.focusedElement() ?? document.body ?? document.documentElement, key = p.key ?? p.text ?? "", init = { bubbles: true, cancelable: true, composed: true, view: windowOf(target), key, code: p.code ?? "", location: p.location ?? 0, repeat: !!p.autoRepeat, isComposing: editing.isComposing(), keyCode: p.windowsVirtualKeyCode ?? 0, which: p.windowsVirtualKeyCode ?? 0, ...flags(p) };
     const send = (type, more) => host.dispatch(target, host.trust(new window.KeyboardEvent(type, { ...init, ...more })));
     if (p.type === "keyUp") { send("keyup"); if (key === " " && isHtml(target, "button", "input") && /^(button|submit|reset|checkbox|radio)$/.test(target.type)) target.click(); return {}; }
     if (p.type !== "char" && !send("keydown")) return {};
-    if (p.type === "rawKeyDown" && !p.text && p.commands === undefined && !EDITS[key]) return {};
-    const text = p.text ?? "", focus = host.focusedElement() ?? target;
-    if (p.commands?.length) { for (const c of p.commands) command(focus, c.replace(/:$/, "")); return {}; }
-    if ((init.ctrlKey || init.metaKey) && key.toLowerCase() === "a") { command(focus, "selectAll"); return {}; }
-    if (EDITS[key]) { EDITS[key](focus, init); return {}; }
-    if (text !== "" && !init.ctrlKey && !init.metaKey) { const code = text === "\r" ? 13 : text.codePointAt(0); if (!send("keypress", { keyCode: code, charCode: code, which: code })) return {}; if (text === "\r" || text === "\n") enter(focus, init); else if (!(text === " " && isHtml(focus, "button"))) insertText(focus, text); }
+    const text = p.text ?? "", focus = host.focusedElement() ?? target, isEdit = Object.hasOwn(EDITS, key), named = p.commands?.length ? p.commands.map((c) => c.replace(/:$/, "")) : SHORTCUTS[`${init.metaKey || init.ctrlKey ? "Ctrl+" : ""}${init.shiftKey ? "Shift+" : ""}${key.toLowerCase()}`];
+    if (named !== undefined && !init.altKey) { editing.stopComposing(); for (const c of [named].flat()) if (c === "insertNewline") enter(focus, {}); else editing.command(focus, c); return {}; }
+    if (isEdit) { editing.stopComposing(); EDITS[key](focus, init); return {}; }
+    if (text !== "" && !init.ctrlKey && !init.metaKey) { editing.stopComposing(); const code = text === "\r" ? 13 : text.codePointAt(0); if (!send("keypress", { keyCode: code, charCode: code, which: code })) return {}; if (text === "\r" || text === "\n") enter(focus, init); else if (!(text === " " && isHtml(focus, "button"))) editing.insertText(focus, text); }
     return {};
   },
-  "Input.insertText"(p) { insertText(host.focusedElement() ?? document.body, p.text); return {}; },
-  "Input.imeSetComposition"(p) { insertText(host.focusedElement() ?? document.body, p.text); return {}; },
+  "Input.insertText"(p) { editing.insertText(host.focusedElement() ?? document.body, p.text); return {}; },
+  "Input.imeSetComposition"(p) { editing.compose(host.focusedElement() ?? document.body, p.text); return {}; },
   "Input.setIgnoreInputEvents"() { return {}; },
   "Input.setInterceptDrags"() { return {}; },
 };
-const isField = (e) => isHtml(e, "textarea") || isHtml(e, "input") && !/^(hidden|submit|image|reset|button|checkbox|radio|file|color|range)$/.test(e.type);
-const announce = (e, type, inputType, data) => host.dispatch(e, host.trust(new window.InputEvent(type, { bubbles: true, cancelable: type === "beforeinput", composed: true, inputType, data })));
-/** What stands in a field. On the way to 1.5 a field for numbers holds "1.", which is no number, and its `value` is empty. */
-const textOf = (e) => (isHtml(e, "input") && e.type === "number" && host.VALUE.has(e) ? host.VALUE.get(e) : e.value);
-/** Changes a field between two places, as typing does. */
-const edit = (e, from, to, text, inputType) => {
-  if (e.readOnly || e.disabled) return; const v = textOf(e); if (isHtml(e, "input") && e.type === "number") text = text.replace(/[^0-9eE.+-]/g, ""); if (from === to && text === "") return;
-  if (!announce(e, "beforeinput", inputType, text === "" ? null : text)) return;
-  const most = e.maxLength; if (most >= 0) text = text.slice(0, Math.max(0, most - (v.length - (to - from))));
-  const next = v.slice(0, from) + text + v.slice(to); host.VALUE.set(e, next); const at = from + text.length; host.caret.set(e, [at, at, "none"]); host.typed.set(e, true); announce(e, "input", inputType, text === "" ? null : text);
-};
-const spanOf = (e) => { const n = textOf(e).length, c = host.caret.get(e); return c ? [Math.min(c[0], n), Math.min(c[1], n)] : [n, n]; };
-const insertText = (e, text) => {
-  if (e === null) return; if (isField(e)) { const [a, b] = spanOf(e); edit(e, a, b, isHtml(e, "input") ? text.replace(/[\r\n]/g, "") : text.replace(/\r\n?/g, "\n"), "insertText"); return; }
-  const box = isEditable(e); if (box === null) return;
-  if (!announce(e, "beforeinput", "insertText", text)) return;
-  const s = place(box); if (!s.isCollapsed) takeOut(box, s); putText(box, s, text); announce(e, "input", "insertText", text);
-};
-// What typing does to the elements that can be edited. The markup is what Chrome makes of it.
-
-const isBlockIn = (n) => host.kind(n) === 1 && host.isBlockBox(n);
-/** The block that a node of `box` is in, `box` itself if there is none in between. */
-const blockIn = (box, n) => { while (n !== box && !isBlockIn(n)) n = n.parentNode; return n; };
-const isBr = (n) => n != null && isHtml(n, "br"), showsNothing = (e) => e.textContent === "" && e.querySelector("img, input, canvas, svg, video, hr, br, [contenteditable=false]") === null;
-/** Whether there is nothing but a line for the caret in it. */
-const isBlank = (e) => e.textContent === "" && e.querySelector("img, input, canvas, svg, video, hr, [contenteditable=false]") === null;
-/** The cell of a table that a node is in. Keys never make one of two. */
-const cellOf = (box, n) => { for (; n !== box; n = n.parentNode) if (isHtml(n, "td", "th", "caption")) return n; return box; };
-/** The letter beside a text in its line, "" at an end of the line. */
-const beside = (box, n, by) => { for (; ;) { let m = by > 0 ? n.nextSibling : n.previousSibling; if (m === null) { n = n.parentNode; if (n === box || isBlockIn(n)) return ""; continue; } if (host.kind(m) === 1 && (isBlockIn(m) || isBr(m))) return ""; while (m.firstChild !== null) m = by > 0 ? m.firstChild : m.lastChild; if (host.kind(m) === 3 && m.data !== "") return by > 0 ? m.data[0] : m.data.at(-1); if (host.kind(m) === 1 && !isBlank(m)) return "x"; n = m; } };
-/** A space at a place where it would not show is made one that does. */
-const keepSpaces = (box, n, i) => {
-  if (n === null || host.kind(n) !== 3 || !host.collapses(n)) return; const isSpace = (c) => /^[ \t\n\r\f]$/.test(c), next = n.data[i] ?? beside(box, n, 1);
-  if (i > 0 && isSpace(n.data[i - 1]) && (next === "" || isSpace(next))) n.replaceData(i - 1, 1, "\u00a0"); if (i < n.data.length && isSpace(n.data[i]) && i === 0 && beside(box, n, -1) === "") n.replaceData(0, 1, "\u00a0");
-};
-/** A block that shows nothing has no line for the caret. */
-const giveLine = (e) => { if (showsNothing(e)) { let n = e; while (n.firstElementChild !== null) n = n.firstElementChild; n.append(document.createElement("br")); } };
-/** The first place for the caret in a block: not in a comment, a picture, or what cannot be edited. */
-const startIn = (n) => { for (; ;) { if (host.kind(n) === 3) return [n, 0]; let i = 0; while (n.childNodes[i] !== undefined && !/^[13]$/.test(host.kind(n.childNodes[i]))) i++; const c = n.childNodes[i]; if (c === undefined) return [n, 0]; if (host.kind(c) === 1 && (isBr(c) || c.getAttribute("contenteditable") === "false" || isHtml(c, "img", "input", "canvas", "video", "hr", "textarea", "select", "button", "iframe"))) return [n, i]; n = c; } };
-/** What stands in a line from `n` on, up to a block or behind a break. */
-const restOfLine = (n) => { const out = []; for (; n !== null && !isBlockIn(n); n = n.nextSibling) { out.push(n); if (isBr(n)) break; } return out; };
-/** Cuts what is around a place, and gives the child of `top` that the rest begins with. */
-const cutAt = (top, n, i) => {
-  if (n === top) return top.childNodes[i] ?? null;
-  for (; ;) { const above_ = n.parentNode, size = host.kind(n) === 3 ? n.data.length : n.childNodes.length; let next; if (i === 0) next = n; else if (i >= size) next = n.nextSibling; else if (host.kind(n) === 3) next = n.splitText(i); else { next = n.cloneNode(false); next.removeAttribute("id"); while (n.childNodes.length > i) next.append(n.childNodes[i]); n.after(next); }
-    if (above_ === top) return next; i = next === null ? above_.childNodes.length : [...above_.childNodes].indexOf(next); n = above_; }
-};
-/** Removes what is selected. Of two blocks what is left becomes one. */
-const takeOut = (box, s) => {
-  const r = s.getRangeAt(0), a = blockIn(box, r.startContainer), b = blockIn(box, r.endContainer), tail = a === b || cellOf(box, a) !== cellOf(box, b) ? null : document.createRange(); if (tail !== null) { tail.setStart(r.endContainer, r.endOffset); tail.collapse(true); }
-  let [n, i] = [r.startContainer, r.startOffset]; r.deleteContents(); if (!box.contains(n)) [n, i] = [r.startContainer, r.startOffset];
-  if (tail !== null && b.isConnected && a.isConnected) {
-    const first = cutAt(b, tail.startContainer, tail.startOffset), rest = b === box || b.contains(a) ? restOfLine(first) : [...b.childNodes].slice(first === null ? b.childNodes.length : [...b.childNodes].indexOf(first));
-    if (isBr(a.lastChild) && a !== box) a.lastChild.remove(); if (rest.length === 1 && isBr(rest[0]) && !showsNothing(a)) rest.pop().remove();
-    if (a === box || a.contains(b)) { let at = b; while (at.parentNode !== a) at = at.parentNode; at.before(...rest); } else a.append(...rest);
-    for (let e = b; e !== box && !e.contains(a) && showsNothing(e);) { const up = e.parentNode; e.remove(); e = up; }
-  }
-  if (host.kind(n) === 3 && n.data === "") { const p = n.parentNode; i = [...p.childNodes].indexOf(n); n.remove(); n = p; }
-  const block = blockIn(box, n); giveLine(block); keepSpaces(box, n, i); s.collapse(n, Math.min(i, host.kind(n) === 3 ? n.data.length : n.childNodes.length));
-};
-const putText = (box, s, text) => {
-  let [n, i] = [s.focusNode, s.focusOffset]; if (host.kind(n) !== 3) { const stops = host.stopsIn(box); [n, i] = stops.placeOf(stops.numberOf(n, i)); }
-  if (host.kind(n) !== 3) { const next = n.childNodes[i] ?? null, t = document.createTextNode(""); n.insertBefore(t, next); if (isBr(next) && next.nextSibling === null) next.remove(); n = t; i = 0; }
-  // A space that would not show is one that does not break, until something comes behind it.
-  const collapses = host.collapses(n); if (collapses && text === " " && (i === 0 || /\s/.test(n.data[i - 1]) || i === n.data.length || n.data[i] === " ")) text = "\u00a0";
-  else if (collapses && i > 1 && n.data[i - 1] === "\u00a0" && /\S/.test(n.data[i - 2]) && /^\S/.test(text)) n.replaceData(i - 1, 1, " ");
-  if (collapses && n.data[i] === "\u00a0" && /\S$/.test(text) && /^[^\s]/.test(n.data.slice(i + 1))) n.replaceData(i, 1, " ");
-  n.insertData(i, text); s.collapse(n, i + text.length);
-};
-const breakLine = (box, s) => {
-  const [n, i] = [s.focusNode, s.focusOffset], br = document.createElement("br"), r = document.createRange(); r.setStart(n, i); r.insertNode(br); for (const x of [br.previousSibling, br.nextSibling]) if (x !== null && host.kind(x) === 3 && x.data === "") x.remove();
-  let last = br; while (last.nextSibling === null && last.parentNode !== box && !isBlockIn(last.parentNode)) last = last.parentNode; if (last.nextSibling === null || isBlockIn(last.nextSibling)) br.after(document.createElement("br"));
-  s.collapse(br.parentNode, [...br.parentNode.childNodes].indexOf(br) + 1);
-};
-/** An empty entry at the end of what was written in a list: writing goes on behind the list. */
-const leaveList = (entry) => {
-  const list = entry.parentNode, outer = list.parentNode, isInner = isHtml(outer, "li"), next = document.createElement(isInner ? "li" : "div"), rest = list.cloneNode(false); rest.removeAttribute("id");
-  while (entry.nextSibling !== null) rest.append(entry.nextSibling); (isInner ? outer : list).after(next); entry.remove(); if (rest.firstElementChild !== null) if (isInner) next.append(rest); else next.after(rest); if (list.firstElementChild === null) list.remove(); return next;
-};
-const splitBlock = (box, s) => {
-  const block = blockIn(box, s.focusNode); if (block !== box && isHtml(block, "td", "th", "caption", "pre")) return breakLine(box, s);
-  if (block !== box && isHtml(block, "li") && isBlank(block) && isHtml(block.parentNode, "ul", "ol") && block.parentNode !== box) { const next = leaveList(block); if (isBlank(next)) giveLine(next); else next.prepend(document.createElement("br")); s.collapse(next, 0); return; }
-  // At the end of bold text the next block goes on in bold. A link ends.
-  const styles = []; for (let n = s.focusNode; n !== block; n = n.parentNode) if (host.kind(n) === 1 && !isHtml(n, "a")) styles.push(n);
-  const first = cutAt(block, s.focusNode, s.focusOffset); let next;
-  if (block === box) {
-    const rest = restOfLine(first), before = first === null ? box.lastChild : first.previousSibling, mark = document.createComment(""); if (first === null) box.append(mark); else first.before(mark); next = document.createElement("div"); mark.replaceWith(next); if (isBr(rest.at(-1)) && rest.length > 1) rest.pop().remove(); next.append(...rest);
-    if (before === null || isBlockIn(before) || isBr(before)) { const empty = document.createElement("div"); next.before(empty); giveLine(empty); }
-  } else { next = block.cloneNode(false); next.removeAttribute("id"); while (first !== null && block.lastChild !== first) next.prepend(block.lastChild); if (first !== null) next.prepend(first); if (/^h[1-6]$/.test(host.name(block)) && showsNothing(next)) next = document.createElement("div"); block.after(next); giveLine(block); }
-  if (first === null && showsNothing(next)) next.append(...styles.reduce((inside, e) => { const copy = e.cloneNode(false); copy.removeAttribute("id"); copy.append(...inside); return [copy]; }, []));
-  const end = (n) => { while (n.lastChild !== null) n = n.lastChild; return n; }, before = next.previousSibling; if (before !== null) keepSpaces(box, end(before), end(before).length); keepSpaces(box, startIn(next)[0], 0);
-  giveLine(next); s.collapse(...startIn(next));
-};
-/** The selection, inside an editable element. */
-const place = (box) => { const s = window.getSelection(); if (s.rangeCount === 0 || !host.holds(box, s.anchorNode)) { s.selectAllChildren(box); s.collapseToEnd(); } return s; };
-const erase = (e, by) => {
-  if (isField(e)) { let [a, b] = spanOf(e); if (a === b) { if (by < 0) a = Math.max(0, a - 1); else b = Math.min(textOf(e).length, b + 1); } edit(e, a, b, "", by < 0 ? "deleteContentBackward" : "deleteContentForward"); return; }
-  const box = isEditable(e); if (box === null) return; const type = by < 0 ? "deleteContentBackward" : "deleteContentForward"; if (!announce(e, "beforeinput", type, null)) return;
-  const s = place(box); if (s.isCollapsed) { host.moveCaret(s, true, by, "character"); if (cellOf(box, s.anchorNode) !== cellOf(box, s.focusNode)) s.collapse(s.anchorNode, s.anchorOffset); } if (!s.isCollapsed) takeOut(box, s); announce(e, "input", type, null);
-};
 const enter = (e, init) => {
-  if (isHtml(e, "textarea")) { const [a, b] = spanOf(e); edit(e, a, b, "\n", "insertLineBreak"); return; }
-  if (isHtml(e, "input")) { host.commit(e); if (/^(checkbox|radio)$/.test(e.type) || !/^(submit|image|reset|button|file)$/.test(e.type)) host.submitImplicitly(e); else e.click(); return; }
+  if (isHtml(e, "input")) { if (isField(e)) editing.announceBreak(e); host.commit(e); if (/^(checkbox|radio)$/.test(e.type) || !/^(submit|image|reset|button|file)$/.test(e.type)) host.submitImplicitly(e); else e.click(); return; }
   if (isHtml(e, "button", "a", "summary")) { e.click(); return; }
-  const box = isEditable(e); if (box === null) return; const type = init.shiftKey ? "insertLineBreak" : "insertParagraph"; if (!announce(e, "beforeinput", type, null)) return;
-  const s = place(box); if (!s.isCollapsed) takeOut(box, s); if (init.shiftKey) breakLine(box, s); else splitBlock(box, s); announce(e, "input", type, null);
+  editing.breakUp(e, init.shiftKey);
 };
-const command = (e, name) => {
-  if (name === "selectAll") { if (isField(e)) host.caret.set(e, [0, textOf(e).length, "none"]); else window.getSelection().selectAllChildren(isEditable(e) ?? document.body); }
-  else if (name === "deleteBackward") erase(e, -1); else if (name === "deleteForward") erase(e, 1); else if (name === "insertNewline") enter(e, {});
-};
+/** What keys together with Ctrl, or Cmd, do. */
+const SHORTCUTS = Object.assign(Object.create(null), { "Ctrl+a": "selectAll", "Ctrl+c": "copy", "Ctrl+x": "cut", "Ctrl+v": "paste", "Ctrl+Shift+v": "pasteAndMatchStyle", "Ctrl+z": "undo", "Ctrl+y": "redo", "Ctrl+Shift+z": "redo", "Ctrl+b": "toggleBold", "Ctrl+i": "toggleItalic", "Ctrl+u": "toggleUnderline" });
+const deletes = (i) => i.metaKey ? "lineboundary" : i.ctrlKey || i.altKey ? "word" : "character";
 const unitOf = (step, init) => Math.abs(step) > 1 ? init.ctrlKey ? "documentboundary" : "lineboundary" : init.metaKey ? "lineboundary" : init.altKey || init.ctrlKey ? "word" : "character";
 const walkCaret = (e, step, init) => {
   if (isField(e)) { stepIn(e, init, step < 0 ? -1 : 1, unitOf(step, init)); return; }
-  if (isEditable(e) !== null) place(isEditable(e)); else if (!init.shiftKey) return;
+  if (boxOf(e) !== null) place(boxOf(e)); else if (!init.shiftKey) return;
   host.moveCaret(window.getSelection(), init.shiftKey, step < 0 ? -1 : 1, unitOf(step, init));
 };
 /** The same in a field, whose text is one string. */
 const stepIn = (e, init, by, unit) => {
-  const text = textOf(e), [a, b] = spanOf(e), isBack = host.caret.get(e)?.[2] === "backward", from = isBack ? b : a, now = isBack ? a : b, start = (i) => text.lastIndexOf("\n", i - 1) + 1, end = (i) => { const n = text.indexOf("\n", i); return n < 0 ? text.length : n; };
-  let to = !init.shiftKey && a !== b ? by < 0 ? a : b : now;
-  if (unit === "character") { if (init.shiftKey || a === b) to = by < 0 ? to - (/[\udc00-\udfff]/.test(text[to - 1]) ? 2 : 1) : to + (/[\ud800-\udbff]/.test(text[to]) ? 2 : 1); }
-  else if (unit === "word") { const isWord = (i) => /[\p{L}\p{N}\p{M}_\ud800-\udfff]/u.test(text[by < 0 ? i - 1 : i]), isIn = (i) => by < 0 ? i > 0 : i < text.length; while (isIn(to) && !isWord(to)) to += by; while (isIn(to) && isWord(to)) to += by; }
-  else if (unit === "lineboundary") to = by < 0 ? start(to) : end(to);
-  else if (unit === "line") { const at = to - start(to); if (by < 0) to = start(to) === 0 ? to : Math.min(start(start(to) - 1) + at, start(to) - 1); else to = end(to) === text.length ? to : Math.min(end(to) + 1 + at, end(end(to) + 1)); }
-  else to = by < 0 ? 0 : text.length;
+  const text = textOf(e), [a, b] = spanOf(e), isBack = host.caret.get(e)?.[2] === "backward", from = isBack ? b : a, now = isBack ? a : b;
+  let to = !init.shiftKey && a !== b ? by < 0 ? a : b : now; if (unit !== "character" || init.shiftKey || a === b) to = stepFrom(text, to, by, unit);
   to = Math.max(0, Math.min(text.length, to)); if (init.shiftKey) spanTo(e, Math.min(from, to), Math.max(from, to), to < from); else spanTo(e, to, to);
 };
-const arrows = (e, by, init) => { if (isHtml(e, "textarea") || isField(e) && e.type !== "number") stepIn(e, init, by, init.metaKey || isHtml(e, "input") ? "documentboundary" : "line"); else if (isEditable(e) !== null) { place(isEditable(e)); host.moveCaret(window.getSelection(), init.shiftKey, by, init.metaKey ? "documentboundary" : init.altKey ? "paragraph" : "line"); } else if (isHtml(e, "select")) { const next = e.selectedIndex + by; if (next >= 0 && next < e.options.length) { e.selectedIndex = next; host.fire(e, "input", { bubbles: true }); host.fire(e, "change", { bubbles: true }); } } else if (isHtml(e, "input") && e.type === "number") { by < 0 ? e.stepUp() : e.stepDown(); host.fire(e, "input", { bubbles: true }); } };
+const arrows = (e, by, init) => { if (isHtml(e, "textarea") || isField(e) && e.type !== "number") stepIn(e, init, by, init.metaKey || isHtml(e, "input") ? "documentboundary" : "line"); else if (boxOf(e) !== null) { place(boxOf(e)); host.moveCaret(window.getSelection(), init.shiftKey, by, init.metaKey ? "documentboundary" : init.altKey ? "paragraph" : "line"); } else if (isHtml(e, "select")) { const next = e.selectedIndex + by; if (next >= 0 && next < e.options.length) { e.selectedIndex = next; host.fire(e, "input", { bubbles: true }); host.fire(e, "change", { bubbles: true }); } } else if (isHtml(e, "input") && e.type === "number") { by < 0 ? e.stepUp() : e.stepDown(); host.fire(e, "input", { bubbles: true }); } };
 const EDITS = Object.assign(Object.create(null), {
-  Backspace: (e) => erase(e, -1), Delete: (e) => erase(e, 1), ArrowLeft: (e, i) => walkCaret(e, -1, i), ArrowRight: (e, i) => walkCaret(e, 1, i), Home: (e, i) => walkCaret(e, -Infinity, i), End: (e, i) => walkCaret(e, Infinity, i), ArrowUp: (e, i) => arrows(e, -1, i), ArrowDown: (e, i) => arrows(e, 1, i),
+  Backspace: (e, i) => editing.erase(e, -1, deletes(i)), Delete: (e, i) => editing.erase(e, 1, deletes(i)), ArrowLeft: (e, i) => walkCaret(e, -1, i), ArrowRight: (e, i) => walkCaret(e, 1, i), Home: (e, i) => walkCaret(e, -Infinity, i), End: (e, i) => walkCaret(e, Infinity, i), ArrowUp: (e, i) => arrows(e, -1, i), ArrowDown: (e, i) => arrows(e, 1, i),
   Escape: () => { host.escape(); },
   Tab: (e, init) => { const all = host.query(host.ownerOf(e), "a[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable]", true).filter((x) => host.canFocus(x) || host.hasAttr(x, "tabindex") && !(parseInt(attr(x, "tabindex")) < 0)).filter((x) => { const r = host.rectOf(x); return r.width > 0 || r.height > 0; }); const at = all.indexOf(e), next = all[init.shiftKey ? (at <= 0 ? all.length - 1 : at - 1) : (at + 1) % all.length]; if (next) { next.focus(); if (isField(next)) next.select(); } },
 });

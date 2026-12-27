@@ -104,6 +104,8 @@ uint64_t sum_of(const void *bytes, size_t len, uint64_t sum);
 uint64_t program_sum(void); /* of the image that this program brings along */
 const X *shared_text(Page *p, const char *text, size_t len);
 bool use_image(uint64_t *params);
+void begin_page(bool is_model);
+void end_begin(void);
 void read_image(Page *p);
 void find_image(void);
 const X *new_context(Page *p, const X *global); /* one without the prelude */

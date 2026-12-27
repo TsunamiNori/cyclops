@@ -5,6 +5,7 @@
  * snapshot. It knows about its own objects, but not which of them Blood holds and by what number:
  * that is written down here as well, together with some notes of Blood's own. */
 #include "page.h"
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +24,10 @@ const X *v8__Context__GetDataFromSnapshotOnce(const X *, size_t);
 /* The numbers are those under which V8 gives back a piece of data, or -1 for nothing. */
 typedef struct { Blob blob; int64_t *kept; uint32_t kept_len; int64_t node, import_, meta; char *notes; size_t notes_len; } Image;
 static _Atomic(Image *) image;
+/* While V8 writes an image down, no other page may begin: it then finds nonsense where its functions are. */
+static pthread_rwlock_t writing = PTHREAD_RWLOCK_INITIALIZER;
+void begin_page(bool is_model) { if (is_model) pthread_rwlock_wrlock(&writing); else pthread_rwlock_rdlock(&writing); }
+void end_begin(void) { pthread_rwlock_unlock(&writing); }
 
 /* The program can bring its image along: `tools/dev.sh release` builds it, lets it write the file
  * `image.bin`, and builds it again. Without that the image is made when the second page is opened.
@@ -153,4 +158,5 @@ void cyv8_freeze(uint64_t page, const char *notes, size_t len) {
   free(model);
   close_rest(p);
   if (i->blob.data) atomic_store(&image, i);
+  end_begin();
 }

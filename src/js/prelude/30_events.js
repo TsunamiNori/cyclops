@@ -89,7 +89,8 @@ carrier("WheelEvent", MouseEvent, { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 
 carrier("PointerEvent", MouseEvent, { pointerId: 0, width: 1, height: 1, pressure: 0, tangentialPressure: 0, tiltX: 0, tiltY: 0, twist: 0, pointerType: "", isPrimary: false });
 carrier("DragEvent", MouseEvent, { dataTransfer: null });
 carrier("KeyboardEvent", UIEvent, { ...keys, key: "", code: "", location: 0, repeat: false, isComposing: false, charCode: 0, keyCode: 0 }, hasModifier);
-carrier("InputEvent", UIEvent, { data: null, inputType: "", isComposing: false, dataTransfer: null }, { getTargetRanges() { return []; } });
+carrier("InputEvent", UIEvent, { data: null, inputType: "", isComposing: false, dataTransfer: null, targetRanges: [] }); // `57_editing.js` makes the last one a function
+carrier("TextEvent", UIEvent, { data: "" });
 carrier("CompositionEvent", UIEvent, { data: "" });
 carrier("FocusEvent", UIEvent, { relatedTarget: null });
 const TOUCH = ["screenX", "screenY", "clientX", "clientY", "pageX", "pageY", "radiusX", "radiusY", "rotationAngle", "force"];

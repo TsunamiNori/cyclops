@@ -1,0 +1,223 @@
+{
+"focus": [
+  " | none | BODY | one two",
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  "blur@d focus@e \"x\"1 | \"x\"1 | e | one two",
+  " | \"plain\"2 | e | one two",
+  "blur@e focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  " | none | d | one two",
+  "blur@d | none | BODY | one two",
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two"
+],
+"typing": [
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  "keydown@d keypress@d beforeinput:insertText=\"x\"[#text0-#text0]@d textInput=\"x\"@d input:insertText=\"x\"@d | \"xone two\"1 | d | xone two",
+  "beforeinput:insertText=\"ab\"[#text1-#text1]@d textInput=\"ab\"@d input:insertText=\"ab\"@d | \"xabone two\"3 | d | xabone two",
+  "keydown@d beforeinput:deleteContentBackward[#text2-#text3]@d input:deleteContentBackward@d | \"xaone two\"2 | d | xaone two",
+  "keydown@d beforeinput:deleteWordBackward[#text0-#text2]@d input:deleteWordBackward@d | \"one two\"0 | d | one two",
+  "keydown@d beforeinput:deleteWordForward[#text0-#text3]@d input:deleteWordForward@d | \" two\"0 | d | ~two",
+  "keydown@d | \" two\"4~0 | d | ~two",
+  "keydown@d keypress@d beforeinput:insertText=\"z\"[#text0-#text4]@d textInput=\"z\"@d input:insertText=\"z\"@d | \"z\"1 | d | z"
+],
+"compose": [
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  "compositionstart=\"\"@d compositionupdate=\"n\"@d beforeinput:insertCompositionText=\"n\"*[#text0-#text0]@d input:insertCompositionText=\"n\"*@d | \"none two\"1 | d | none two",
+  "compositionupdate=\"ni\"@d beforeinput:insertCompositionText=\"ni\"*[#text0-#text1]@d input:insertCompositionText=\"ni\"*@d | \"nione two\"2 | d | nione two",
+  "compositionupdate=\"你\"@d beforeinput:insertCompositionText=\"你\"*[#text0-#text2]@d textInput=\"你\"@d input:insertCompositionText=\"你\"*@d compositionend=\"你\"@d | \"你one two\"1 | d | 你one two",
+  "compositionstart=\"\"@d compositionupdate=\"a\"@d beforeinput:insertCompositionText=\"a\"*[#text1-#text1]@d input:insertCompositionText=\"a\"*@d | \"你aone two\"2 | d | 你aone two",
+  "compositionupdate=\"\"@d beforeinput:insertCompositionText=\"\"*[#text1-#text2]@d textInput=\"\"@d input:insertCompositionText*@d compositionend=\"\"@d | \"你one two\"1 | d | 你one two"
+],
+"compose in a field": [
+  "focus@t BODY0 | BODY0 | t | ab",
+  "compositionstart=\"\"@t compositionupdate=\"n\"@t beforeinput:insertCompositionText=\"n\"*@t input:insertCompositionText=\"n\"*@t | BODY0 | t | anb",
+  "compositionupdate=\"ni\"@t beforeinput:insertCompositionText=\"ni\"*@t input:insertCompositionText=\"ni\"*@t | BODY0 | t | anib",
+  "compositionupdate=\"你\"@t beforeinput:insertCompositionText=\"你\"*@t textInput=\"你\"@t input:insertCompositionText=\"你\"*@t compositionend=\"你\"@t | BODY0 | t | a你b",
+  "keydown@t keypress@t beforeinput:insertText=\"x\"@t textInput=\"x\"@t input:insertText=\"x\"@t | BODY0 | t | a你xb"
+],
+"exec": [
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  "input:insertText=\"hi \"@d | \"hi one two\"3 | d | hi one two = true",
+  " | \"hi one two\"2~0 | d | hi one two",
+  "input:formatBold@d | \"hi\"2~0 | d | <b>hi</b> one two = true",
+  " | \"hi\"2~0 | d | <b>hi</b> one two = true",
+  "input:formatBold@d | \"hi\"2~0 | d | hi one two = true",
+  "input:formatItalic@d | \"hi\"2~0 | d | <i>hi</i> one two = true",
+  "input:insertLink=\"http://a.b/\"@d | \"hi\"2~0 | d | <i><a href=\"http://a.b/\">hi</a></i> one two = true",
+  "input@d | \"hi\"2~0 | d | <i>hi</i> one two = true",
+  "input:deleteContentBackward@d | \" one two\"0 | d | ~one two = true",
+  "input@d | \"r\"1 | d | <i>q</i>r~one two = true",
+  "input:insertParagraph@d | \" one two\"0 | d | <i>q</i>r<div>~one two</div> = true",
+  "input:insertLineBreak@d | \" one two\"0 | d | <i>q</i>r<div><br>~one two</div> = true",
+  "input:historyUndo@d | \"r\"1 | d | <i>q</i>r~one two = true",
+  "input:historyRedo@d | \" one two\"0 | d | <i>q</i>r<div><br>~one two</div> = true",
+  " | \" one two\"0 | d | <i>q</i>r<div><br>~one two</div> = false",
+  " | \" one two\"0 | d | <i>q</i>r<div><br>~one two</div> = true false false true false",
+  " | \" one two\"8~0 | d | <i>q</i>r<div><br>~one two</div> = true"
+],
+"exec in a field": [
+  "focus@t BODY0 | BODY0 | t | ab",
+  "input:insertText=\"hi\"@t | BODY0 | t | ahib = true",
+  "input:historyUndo@t | BODY0 | t | ab = true",
+  " | BODY0 | t | ab = false",
+  " | BODY0 | t | ab = true"
+],
+"bold typed": [
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  "keydown@d beforeinput:formatBold[#text0-#text0]@d | \"one two\"0 | d | one two",
+  "keydown@d keypress@d beforeinput:insertText=\"x\"[#text0-#text0]@d textInput=\"x\"@d input:insertText=\"x\"@d | \"x\"1 | d | <b>x</b>one two",
+  "keydown@d keypress@d beforeinput:insertText=\"y\"[#text1-#text1]@d textInput=\"y\"@d input:insertText=\"y\"@d | \"xy\"2 | d | <b>xy</b>one two",
+  "keydown@d beforeinput:formatBold[#text2-#text2]@d | \"xy\"2 | d | <b>xy</b>one two",
+  "keydown@d keypress@d beforeinput:insertText=\"z\"[#text2-#text2]@d textInput=\"z\"@d input:insertText=\"z\"@d | \"z\"1 | d | <b>xy</b>zone two",
+  "keydown@d beforeinput:formatItalic[#text1-#text1]@d | \"z\"1 | d | <b>xy</b>zone two",
+  "keydown@d keypress@d beforeinput:insertText=\"w\"[#text1-#text1]@d textInput=\"w\"@d input:insertText=\"w\"@d | \"w\"1 | d | <b>xy</b>z<i>w</i>one two"
+],
+"undo typed": [
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  "keydown@d keypress@d beforeinput:insertText=\"x\"[#text0-#text0]@d textInput=\"x\"@d input:insertText=\"x\"@d | \"xone two\"1 | d | xone two",
+  "keydown@d keypress@d beforeinput:insertText=\"y\"[#text1-#text1]@d textInput=\"y\"@d input:insertText=\"y\"@d | \"xyone two\"2 | d | xyone two",
+  "keydown@d beforeinput:historyUndo[#text2-#text2]@d input:historyUndo@d | \"one two\"0 | d | one two",
+  "keydown@d beforeinput:historyRedo[#text0-#text0]@d input:historyRedo@d | \"xyone two\"2 | d | xyone two",
+  "keydown@d | \"xyone two\"3 | d | xyone two",
+  "keydown@d keypress@d beforeinput:insertText=\"k\"[#text3-#text3]@d textInput=\"k\"@d input:insertText=\"k\"@d | \"xyokne two\"4 | d | xyokne two",
+  "keydown@d beforeinput:historyUndo[#text4-#text4]@d input:historyUndo@d | \"xyone two\"3 | d | xyone two",
+  "keydown@d beforeinput:historyUndo[#text3-#text3]@d input:historyUndo@d | \"one two\"0 | d | one two"
+],
+"undo in a field": [
+  "focus@t BODY0 | BODY0 | t | ab",
+  "keydown@t keypress@t beforeinput:insertText=\"x\"@t textInput=\"x\"@t input:insertText=\"x\"@t | BODY0 | t | axb",
+  "keydown@t keypress@t beforeinput:insertText=\"y\"@t textInput=\"y\"@t input:insertText=\"y\"@t | BODY0 | t | axyb",
+  "keydown@t beforeinput:historyUndo@t input:historyUndo@t | BODY0 | t | ab",
+  "keydown@t beforeinput:historyRedo@t input:historyRedo@t | BODY0 | t | axyb"
+],
+"enter": [
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  "keydown@d keypress@d beforeinput:insertParagraph[#text0-#text0]@d textInput=\"\\n\"@d input:insertParagraph@d | \"one two\"0 | d | <div><br></div>one two",
+  "keydown@d keypress@d beforeinput:insertLineBreak[#text0-#text0]@d textInput=\"\\n\"@d input:insertLineBreak@d | \"one two\"0 | d | <div><br></div><br>one two"
+],
+"enter in a textarea": [
+  "focus@t BODY0 | BODY0 | t | ab",
+  "keydown@t keypress@t beforeinput:insertLineBreak@t textInput=\"\\n\"@t input:insertLineBreak@t | BODY0 | t | a\nb",
+  "keydown@t keypress@t beforeinput:insertLineBreak@t textInput=\"\\n\"@t input:insertLineBreak@t | BODY0 | t | a\n\nb"
+],
+"enter in an input": [
+  "focus@t FORM0 | FORM0 | t | ab",
+  "keydown@t keypress@t beforeinput:insertLineBreak@t | FORM0 | t | ab"
+],
+"words in a field": [
+  "focus@t BODY0 | BODY0 | t | one two three",
+  "keydown@t beforeinput:deleteWordBackward@t input:deleteWordBackward@t | BODY0 | t | one  three",
+  "keydown@t beforeinput:deleteWordForward@t input:deleteWordForward@t | BODY0 | t | one ",
+  "keydown@t beforeinput:deleteSoftLineBackward@t input:deleteSoftLineBackward@t | BODY0 | t | ",
+  " | BODY0 | t | abc def",
+  "keydown@t beforeinput:deleteContentBackward@t input:deleteContentBackward@t | BODY0 | t | adef",
+  "keydown@t beforeinput:deleteContentForward@t input:deleteContentForward@t | BODY0 | t | aef"
+],
+"nothing to delete": [
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  "keydown@d beforeinput:deleteContentBackward[#text0-#text0]@d | \"one two\"0 | d | one two",
+  " | \"one two\"7 | d | one two",
+  "keydown@d beforeinput:deleteContentForward[#text7-#text7]@d | \"one two\"7 | d | one two"
+],
+"nothing to delete in a field": [
+  "focus@t BODY0 | BODY0 | t | ",
+  "keydown@t beforeinput:deleteContentBackward@t | BODY0 | t | ",
+  "keydown@t | BODY0 | t | "
+],
+"selected and deleted": [
+  "focus@d \"one\"0 | \"one\"1~1 | d | <p>one</p><p>two <b>x</b></p>",
+  "keydown@d beforeinput:deleteContentBackward[#text1-#text1]@d input:deleteContentBackward@d | \"owo \"1 | d | <p>owo <b>x</b></p>",
+  "compositionstart=\"\"@d compositionupdate=\"k\"@d beforeinput:insertCompositionText=\"k\"*[#text1-#text1]@d input:insertCompositionText=\"k\"*@d | \"okwo \"2 | d | <p>okwo <b>x</b></p>",
+  "compositionupdate=\"ko\"@d beforeinput:insertCompositionText=\"ko\"*[#text1-#text2]@d input:insertCompositionText=\"ko\"*@d | \"okowo \"3 | d | <p>okowo <b>x</b></p>",
+  "compositionupdate=\"ko\"@d beforeinput:insertCompositionText=\"ko\"*[#text1-#text3]@d textInput=\"ko\"@d input:insertCompositionText=\"ko\"*@d compositionend=\"ko\"@d | \"okowo \"3 | d | <p>okowo <b>x</b></p>"
+],
+"composed over a selection": [
+  "focus@d \"one two\"0 | \"one two\"3~0 | d | one two",
+  "compositionstart=\"one\"@d compositionupdate=\"k\"@d beforeinput:insertCompositionText=\"k\"*[#text0-#text3]@d input:insertCompositionText=\"k\"*@d | \"k two\"1 | d | k two",
+  "keydown*@d keypress*@d beforeinput:insertText=\"x\"[#text1-#text1]@d textInput=\"x\"@d input:insertText=\"x\"@d | \"kx two\"2 | d | kx two"
+],
+"no selection": [
+  "focus@d \"one two\"0 | none | d | one two",
+  "keydown@d keypress@d beforeinput:insertText=\"x\"[#text0-#text0]@d textInput=\"x\"@d input:insertText=\"x\"@d | \"xone two\"1 | d | xone two",
+  " | \"plain\"1 | d | xone two",
+  "keydown@d keypress@d | \"plain\"1 | d | xone two"
+],
+"refused": [
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  "keydown@d keypress@d beforeinput:insertText=\"x\"[#text0-#text0]@d textInput=\"x\"@d | \"one two\"0 | d | one two",
+  "compositionstart=\"\"@d compositionupdate=\"n\"@d beforeinput:insertCompositionText=\"n\"*[#text0-#text0]@d input:insertCompositionText=\"n\"*@d | \"none two\"1 | d | none two",
+  "compositionupdate=\"n\"@d beforeinput:insertCompositionText=\"n\"*[#text0-#text1]@d textInput=\"n\"@d compositionend=\"n\"@d | \"none two\"1 | d | none two",
+  "keydown@d keypress@d beforeinput:insertParagraph[#text1-#text1]@d textInput=\"\\n\"@d | \"none two\"1 | d | none two"
+],
+"format a selection": [
+  "focus@d \"one two\"0 | \"one two\"3~0 | d | one two",
+  "keydown@d beforeinput:formatBold[#text0-#text3]@d input:formatBold@d | \"one\"3~0 | d | <b>one</b> two",
+  "keydown@d beforeinput:formatUnderline[#text0-#text3]@d input:formatUnderline@d | \"one\"3~0 | d | <b><u>one</u></b> two",
+  "keydown@d beforeinput:historyUndo[#text0-#text3]@d input:historyUndo@d | \"one\"3~0 | d | <b>one</b> two"
+],
+"lines": [
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  "beforeinput:insertText=\"a\\nb\"[#text0-#text0]@d textInput=\"a\\nb\"@d input:insertText=\"a\"@d input:insertText@d input:insertText=\"b\"@d | \"bone two\"1 | d | a<div>bone two</div>",
+  "input:insertText=\"c\"@d input:insertText@d input:insertText=\"d\"@d | \"done two\"1 | d | a<div>bc</div><div>done two</div> = true"
+],
+"html": [
+  "focus@d \"one\"0 | \"one\"1 | d | <p>one</p>",
+  "input@d | \"bne\"1 | d | <p>oa</p><p>bne</p> = true",
+  "input@d | \"t\"1 | d | <p>oa</p><p>b</p><h2>t</h2><p>ne</p> = true"
+],
+"one line lists": [
+  "focus@d \"one two\"0 | \"one two\"0 | d | one two",
+  "input:insertUnorderedList@d | \"one two\"0 | d | <ul><li>one two</li></ul> = true",
+  "keydown@d keypress@d beforeinput:insertText=\"x\"[#text0-#text0]@d textInput=\"x\"@d input:insertText=\"x\"@d | \"xone two\"1 | d | <ul><li>xone two</li></ul>",
+  "input:insertUnorderedList@d | \"xone two\"1 | d | xone two = true",
+  "input@d | \"xone two\"1 | d | <h1>xone two</h1> = true"
+],
+"bold words": [
+  "focus@d \"a \"0 | \"bold\"3~1 | d | a <b>bold</b> c",
+  "input:formatBold@d | \"ol\"2~0 | d | a <b>b</b>ol<b>d</b> c = true",
+  "input:formatBold@d | \" c\"2~0 | d | <b>a bold c</b> = true",
+  "input:formatUnderline@d | \" c\"2~0 | d | <b><u>a bold c</u></b> = true",
+  "input:formatStrikeThrough@d | \" c\"2~0 | d | <b><u><strike>a bold c</strike></u></b> = true"
+],
+"behind a link": [
+  "focus@d \"a \"0 | \"link\"4 | d | a <a href=\"x\">link</a>",
+  "keydown@d keypress@d beforeinput:insertText=\"z\"[#text4-#text4]@d textInput=\"z\"@d input:insertText=\"z\"@d | \"z\"1 | d | a <a href=\"x\">link</a>z",
+  "keydown@d keypress@d beforeinput:insertText=\"y\"[#text1-#text1]@d textInput=\"y\"@d input:insertText=\"y\"@d | \"zy\"2 | d | a <a href=\"x\">link</a>zy"
+],
+"behind a link in a paragraph": [
+  "focus@d \"a \"0 | \"link\"4 | d | <p>a <a href=\"x\">link</a></p><p>q</p>",
+  "keydown@d keypress@d beforeinput:insertText=\"z\"[#text4-#text4]@d textInput=\"z\"@d input:insertText=\"z\"@d | \"z\"1 | d | <p>a <a href=\"x\">link</a>z</p><p>q</p>",
+  "keydown@d keypress@d beforeinput:insertText=\"y\"[#text1-#text1]@d textInput=\"y\"@d input:insertText=\"y\"@d | \"zy\"2 | d | <p>a <a href=\"x\">link</a>zy</p><p>q</p>"
+],
+"behind a link, before text": [
+  "focus@d \"a \"0 | \"link\"4 | d | a <a href=\"x\">link</a> b",
+  "keydown@d keypress@d beforeinput:insertText=\"z\"[#text4-#text4]@d textInput=\"z\"@d input:insertText=\"z\"@d | \"z\"1 | d | a <a href=\"x\">link</a>z b",
+  "keydown@d keypress@d beforeinput:insertText=\"y\"[#text1-#text1]@d textInput=\"y\"@d input:insertText=\"y\"@d | \"zy\"2 | d | a <a href=\"x\">link</a>zy b"
+],
+"before a link": [
+  "focus@d \"a \"0 | \"link\"0 | d | a <a href=\"x\">link</a> b",
+  "keydown@d keypress@d beforeinput:insertText=\"z\"[#text2-#text2]@d textInput=\"z\"@d input:insertText=\"z\"@d | \"a z\"3 | d | a z<a href=\"x\">link</a> b",
+  "keydown@d keypress@d beforeinput:insertText=\"y\"[#text3-#text3]@d textInput=\"y\"@d input:insertText=\"y\"@d | \"a zy\"4 | d | a zy<a href=\"x\">link</a> b"
+],
+"before a link that begins a line": [
+  "focus@d \"link\"0 | \"link\"0 | d | <a href=\"x\">link</a> b",
+  "keydown@d keypress@d beforeinput:insertText=\"z\"[#text0-#text0]@d textInput=\"z\"@d input:insertText=\"z\"@d | \"z\"1 | d | z<a href=\"x\">link</a> b",
+  "keydown@d keypress@d beforeinput:insertText=\"y\"[#text1-#text1]@d textInput=\"y\"@d input:insertText=\"y\"@d | \"zy\"2 | d | zy<a href=\"x\">link</a> b"
+],
+"a link alone": [
+  "focus@d \"link\"0 | \"link\"4 | d | <a href=\"x\">link</a>",
+  "keydown@d keypress@d beforeinput:insertText=\"z\"[#text4-#text4]@d textInput=\"z\"@d input:insertText=\"z\"@d | \"z\"1 | d | <a href=\"x\">link</a>z",
+  "keydown@d keypress@d beforeinput:insertText=\"y\"[#text1-#text1]@d textInput=\"y\"@d input:insertText=\"y\"@d | \"zy\"2 | d | <a href=\"x\">link</a>zy"
+],
+"bold end": [
+  "focus@d \"a \"0 | \"bold\"4 | d | a <b>bold</b> c",
+  "keydown@d keypress@d beforeinput:insertText=\"z\"[#text4-#text4]@d textInput=\"z\"@d input:insertText=\"z\"@d | \"boldz\"5 | d | a <b>boldz</b> c"
+],
+"bold start": [
+  "focus@d \"a \"0 | \"bold\"0 | d | a <b>bold</b> c",
+  "keydown@d keypress@d beforeinput:insertText=\"z\"[#text2-#text2]@d textInput=\"z\"@d input:insertText=\"z\"@d | \"a z\"3 | d | a z<b>bold</b> c"
+],
+"behind bold": [
+  "focus@d \"a \"0 | \" c\"0 | d | a <b>bold</b> c",
+  "keydown@d keypress@d beforeinput:insertText=\"z\"[#text4-#text4]@d textInput=\"z\"@d input:insertText=\"z\"@d | \"boldz\"5 | d | a <b>boldz</b> c"
+]
+}

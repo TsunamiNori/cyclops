@@ -12,6 +12,8 @@ const embed = (name, folder, files, comment, isPublic) => {
   out += `\n/// ${comment}\n${isPublic ? "pub " : ""}const ${name}: [(str, str); ${names.length}] = [\n`;
   for (const file of names) {
     const text = readFileSync(new URL(file, folder), "utf8");
+    // All pages share plain ASCII, see `cyv8_share`. Of anything else each page would hold a copy.
+    const odd = /[^\x00-\x7f]/.exec(text); if (odd) { console.error(`${file}: "${odd[0]}" is not ASCII, write \\u${odd[0].charCodeAt(0).toString(16).padStart(4, "0")}`); process.exit(1); }
     let marks = "#"; while (text.includes('"' + marks)) marks += "#";
     out += `    ("${file}", r${marks}"${text}"${marks}),\n`;
   }

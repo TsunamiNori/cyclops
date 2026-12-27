@@ -215,8 +215,10 @@ uint64_t cyv8_open(uint64_t most_memory, bool is_model) {
   /* New objects get room for a whole page load. With less, V8 copies them while the page loads and holds both copies. */
   v8__ResourceConstraints__set_initial_young_generation_size_in_bytes(&params[1], 6 << 20);
   if (inside) { v8__Isolate__Exit(inside->isolate); inside = 0; } /* a model enters its own */
+  begin_page(is_model); /* a model lets others in when it has been written down */
   bool is_copy = !is_model && use_image(params);
   p->isolate = is_model ? open_model(p, params) : v8__Isolate__New(params);
+  if (!is_model) end_begin();
   v8__Isolate__SetData(p->isolate, 0, p);
   page_in((uint64_t)p);
   v8__Isolate__SetMicrotasksPolicy(p->isolate, 0);

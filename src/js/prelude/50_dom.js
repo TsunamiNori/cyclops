@@ -712,7 +712,7 @@ const make = (doc, name, space, options) => {
 const instruction = (doc, target, data) => { const n = host.createNode(COMMENT, data, target); if (doc !== document) disown(n, doc); return n; };
 const tagged = (name) => (d) => host.query(d, name, true);
 const [formsOf, imagesOf, linksOf, scriptsOf, embedsOf, anchorsOf] = ["form", "img", "a[href], area[href]", "script", "embed", "a[name]"].map((s) => cachedLive(field(), tagged(s), HTMLCollection));
-const EVENTS = { event: "Event", events: "Event", htmlevents: "Event", customevent: "CustomEvent", mouseevent: "MouseEvent", mouseevents: "MouseEvent", uievent: "UIEvent", uievents: "UIEvent", keyboardevent: "KeyboardEvent", messageevent: "MessageEvent", focusevent: "FocusEvent", hashchangeevent: "HashChangeEvent", storageevent: "StorageEvent", touchevent: "TouchEvent", compositionevent: "CompositionEvent", dragevent: "DragEvent", beforeunloadevent: "BeforeUnloadEvent" };
+const EVENTS = { event: "Event", events: "Event", htmlevents: "Event", customevent: "CustomEvent", mouseevent: "MouseEvent", mouseevents: "MouseEvent", uievent: "UIEvent", uievents: "UIEvent", keyboardevent: "KeyboardEvent", messageevent: "MessageEvent", focusevent: "FocusEvent", hashchangeevent: "HashChangeEvent", storageevent: "StorageEvent", touchevent: "TouchEvent", compositionevent: "CompositionEvent", textevent: "TextEvent", dragevent: "DragEvent", beforeunloadevent: "BeforeUnloadEvent" };
 const noCookies = (what, how) => { if (host.isShut()) throw fault("SecurityError", `Failed to ${what} the 'cookie' property ${how} 'Document': ${host.isSealed ? "The document is sandboxed and lacks the 'allow-same-origin' flag" : "Cookies are disabled inside 'data:' URLs"}.`); };
 class Document extends Node {
   constructor() { host.hasXml = true; const d = setPrototypeOf(host.createNode(DOCUMENT, ""), Document.prototype); INFO.set(d, { url: "about:blank", ready: "complete", type: "application/xml", isHtml: false }); return d; }
@@ -755,7 +755,7 @@ class Document extends Node {
   open() { host.openDocument(this); return this; } close() { host.closeDocument(this); }
   elementFromPoint(x, y) { return seenFrom(this, x, y)[0] ?? null; } elementsFromPoint(x, y) { return seenFrom(this, x, y); }
   createRange() { return host.rangeIn(this); } getSelection() { return host.selectionOf(this); } createTreeWalker(root, what, filter) { return host.walker(root, what, filter); } createNodeIterator(root, what, filter) { return host.nodeIterator(root, what, filter); }
-  execCommand() { return false; } queryCommandSupported(c) { String(c); return false; } queryCommandEnabled() { return false; } queryCommandState() { return false; } queryCommandValue() { return ""; }
+  execCommand(c, _ = false, value = "") { return host.execCommand(this, c, value); } queryCommandSupported(c) { return host.isCommand(c); } queryCommandEnabled(c) { return host.canCommand(this, c); } queryCommandState(c) { return host.commandState(this, c); } queryCommandValue(c) { return host.commandValue(this, c); }
   get fonts() { return infoOf(this).fonts ??= host.fontSet(); } get timeline() { return { currentTime: host.now() }; } getAnimations() { return []; } startViewTransition(f) { const done = Promise.resolve().then(() => f?.()); return { finished: done, ready: done, updateCallbackDone: done, skipTransition() {} }; }
   hasStorageAccess() { return Promise.resolve(true); } requestStorageAccess() { return Promise.resolve(); }
   static parseHTMLUnsafe(html) { return newDocument(String(html), "text/html", true, true); }

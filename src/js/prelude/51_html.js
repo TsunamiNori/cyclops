@@ -114,7 +114,7 @@ const moveFocus = (next) => {
   const old = focused.element, F = window.FocusEvent;
   focused.element = next; host.onFocusMoved(next); if (next !== null) host.onFocus?.();
   if (old !== null && host.isConnected(old)) { commit(old); host.fire(old, "blur", { relatedTarget: next, composed: true }, F); host.fire(old, "focusout", { relatedTarget: next, bubbles: true, composed: true }, F); }
-  if (next !== null && focused.element === next) { BEFORE.set(next, valueOf(next)); host.fire(next, "focus", { relatedTarget: old, composed: true }, F); host.fire(next, "focusin", { relatedTarget: old, bubbles: true, composed: true }, F); }
+  if (next !== null && focused.element === next) { BEFORE.set(next, valueOf(next)); host.onEditorFocus(next); host.fire(next, "focus", { relatedTarget: old, composed: true }, F); host.fire(next, "focusin", { relatedTarget: old, bubbles: true, composed: true }, F); }
 };
 /** Typing says "input" at once and "change" when the field is left. */
 const BEFORE = field(), TYPED = host.typed = field();

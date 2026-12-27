@@ -134,6 +134,8 @@ class DataTransfer {
   setDragImage() {}
 }
 platform(DataTransfer);
+/** From now on nobody changes what is in it. */
+host.sealCargo = (d) => { CARGO.get(d).mayWrite = false; };
 /** What a file says: in the encoding that is asked for, or else the one its type names. */
 host.readAs = (bytes, label, type) => { const name = label === undefined ? undefined : host.encodingName(String(label)); return host.readPart(bytes, name === undefined ? type : "", name ?? "")[0]; };
 defineProperty(FileList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });

@@ -204,30 +204,33 @@ Object.assign(host, { editorOf, stopsIn: (top) => new Stops(top), moveCaret(s, e
 // What is selected
 
 const SELECTION = {};
+/** Who selects something in an editor is in there with the focus, too. */
+const takeFocus = (n) => { const box = editorOf(n); if (box !== null && host.focusedElement() !== box && !holds(box, host.focusedElement() ?? document) && host.canFocus(box)) host.moveFocus(box); };
 class Selection {
-  #r = null; #back = false; #told = false;
-  constructor(key) { if (key !== SELECTION) throw new TypeError("Illegal constructor"); }
+  #r = null; #back = false; #told = false; #doc;
+  constructor(key, doc) { if (key !== SELECTION) throw new TypeError("Illegal constructor"); this.#doc = doc; }
   /** The range, as long as it is in the document. */
-  get #now() { return this.#r !== null && host.deepRootOf(stateOf(this.#r).a) === document ? this.#r : null; }
+  get #now() { return this.#r !== null && host.deepRootOf(stateOf(this.#r).a) === this.#doc ? this.#r : null; }
   get rangeCount() { return this.#now === null ? 0 : 1; } get isCollapsed() { return this.#now?.collapsed ?? true; } get type() { const r = this.#now; return r === null ? "None" : r.collapsed ? "Caret" : "Range"; } get direction() { const r = this.#now; return r === null || r.collapsed ? "none" : this.#back ? "backward" : "forward"; }
   get anchorNode() { const r = this.#now; return r === null ? null : this.#back ? r.endContainer : r.startContainer; } get anchorOffset() { const r = this.#now; return r === null ? 0 : this.#back ? r.endOffset : r.startOffset; } get focusNode() { const r = this.#now; return r === null ? null : this.#back ? r.startContainer : r.endContainer; } get focusOffset() { const r = this.#now; return r === null ? 0 : this.#back ? r.startOffset : r.endOffset; }
   get baseNode() { return this.anchorNode; } get baseOffset() { return this.anchorOffset; } get extentNode() { return this.focusNode; } get extentOffset() { return this.focusOffset; }
-  #set(r, back = false) { this.#r = r; this.#back = back; if (this.#told) return; this.#told = true; host.setTimer(() => { this.#told = false; host.fire(document, "selectionchange", {}); }, 0, false); }
+  #set(r, back = false) { this.#r = r; this.#back = back; if (r !== null) takeFocus(stateOf(r).a); if (this.#told) return; this.#told = true; host.setTimer(() => { this.#told = false; host.fire(this.#doc, "selectionchange", {}); }, 0, false); }
   #need(what) { const r = this.#now; if (r === null) throw fault("InvalidStateError", `Failed to execute '${what}' on 'Selection': there is no selection.`); return r; }
   getRangeAt(i) { wants(1, arguments, "getRangeAt' on 'Selection"); const r = this.#now; if (r === null || i >>> 0 !== 0) throw fault("IndexSizeError", `${i} is not a valid index.`); return r; }
-  addRange(r) { const s = stateOf(r); if (this.#now === null && rootOf(s.a) === document) this.#set(r); } removeRange(r) { stateOf(r); if (r !== this.#now) throw fault("NotFoundError", "The given range isn't in the selection."); this.#set(null); } removeAllRanges() { if (this.#r !== null) this.#set(null); } empty() { this.removeAllRanges(); }
-  collapse(n, i = 0) { wants(1, arguments, "collapse' on 'Selection"); if (n === null || n === undefined) { this.removeAllRanges(); return; } checkPlace(needNode(n, "collapse"), i >>> 0); if (host.deepRootOf(n) !== document) return; this.#set(new Range(KEY, followed(n, i >>> 0, n, i >>> 0))); } setPosition(n, i = 0) { this.collapse(n, i); }
+  addRange(r) { const s = stateOf(r); if (this.#now === null && rootOf(s.a) === this.#doc) this.#set(r); } removeRange(r) { stateOf(r); if (r !== this.#now) throw fault("NotFoundError", "The given range isn't in the selection."); this.#set(null); } removeAllRanges() { if (this.#r !== null) this.#set(null); } empty() { this.removeAllRanges(); }
+  collapse(n, i = 0) { wants(1, arguments, "collapse' on 'Selection"); if (n === null || n === undefined) { this.removeAllRanges(); return; } checkPlace(needNode(n, "collapse"), i >>> 0); if (host.deepRootOf(n) !== this.#doc) return; this.#set(new Range(KEY, followed(n, i >>> 0, n, i >>> 0))); } setPosition(n, i = 0) { this.collapse(n, i); }
   collapseToStart() { const { a, i } = stateOf(this.#need("collapseToStart")); this.#set(new Range(KEY, followed(a, i, a, i))); } collapseToEnd() { const { b, j } = stateOf(this.#need("collapseToEnd")); this.#set(new Range(KEY, followed(b, j, b, j))); }
-  selectAllChildren(n) { needNode(n, "selectAllChildren"); checkPlace(n, 0); if (host.deepRootOf(n) !== document) return; this.#set(new Range(KEY, followed(n, 0, n, isAttr(n) ? 0 : childrenOf(n).length))); }
-  extend(n, i = 0) { wants(1, arguments, "extend' on 'Selection"); needNode(n, "extend"); if (host.deepRootOf(n) !== document) return; this.#need("extend"); checkPlace(n, i >>> 0); const a = this.anchorNode, j = this.anchorOffset; if (rootOf(n) !== rootOf(a)) { this.collapse(n, i); return; } this.setBaseAndExtent(a, j, n, i); }
-  setBaseAndExtent(a, i, b, j) { wants(4, arguments, "setBaseAndExtent' on 'Selection"); i = i >>> 0; j = j >>> 0; checkPlace(needNode(a, "setBaseAndExtent"), i); checkPlace(needNode(b, "setBaseAndExtent"), j); if (host.deepRootOf(a) !== document || host.deepRootOf(b) !== document) return; const back = compare(a, i, b, j) > 0; this.#set(new Range(KEY, back ? followed(b, j, a, i) : followed(a, i, b, j)), back); }
-  containsNode(n, partly = false) { needNode(n, "containsNode"); const r = this.#now; if (r === null || rootOf(n) !== document) return false; const s = stateOf(r), p = parentOf(n); if (p === null) return partly; const i = indexOf(n); return partly ? touches(s, n) : compare(p, i, s.a, s.i) >= 0 && compare(p, i + 1, s.b, s.j) <= 0; }
+  selectAllChildren(n) { needNode(n, "selectAllChildren"); checkPlace(n, 0); if (host.deepRootOf(n) !== this.#doc) return; this.#set(new Range(KEY, followed(n, 0, n, isAttr(n) ? 0 : childrenOf(n).length))); }
+  extend(n, i = 0) { wants(1, arguments, "extend' on 'Selection"); needNode(n, "extend"); if (host.deepRootOf(n) !== this.#doc) return; this.#need("extend"); checkPlace(n, i >>> 0); const a = this.anchorNode, j = this.anchorOffset; if (rootOf(n) !== rootOf(a)) { this.collapse(n, i); return; } this.setBaseAndExtent(a, j, n, i); }
+  setBaseAndExtent(a, i, b, j) { wants(4, arguments, "setBaseAndExtent' on 'Selection"); i = i >>> 0; j = j >>> 0; checkPlace(needNode(a, "setBaseAndExtent"), i); checkPlace(needNode(b, "setBaseAndExtent"), j); if (host.deepRootOf(a) !== this.#doc || host.deepRootOf(b) !== this.#doc) return; const back = compare(a, i, b, j) > 0; this.#set(new Range(KEY, back ? followed(b, j, a, i) : followed(a, i, b, j)), back); }
+  containsNode(n, partly = false) { needNode(n, "containsNode"); const r = this.#now; if (r === null || rootOf(n) !== this.#doc) return false; const s = stateOf(r), p = parentOf(n); if (p === null) return partly; const i = indexOf(n); return partly ? touches(s, n) : compare(p, i, s.a, s.i) >= 0 && compare(p, i + 1, s.b, s.j) <= 0; }
   deleteFromDocument() { const r = this.#now; if (r !== null) empty(stateOf(r)); } modify(alter, direction, unit) { if (this.#now === null) return; const by = { forward: 1, right: 1, backward: -1, left: -1 }[String(direction).toLowerCase()], how = String(alter).toLowerCase(); if (by !== undefined && /^(move|extend)$/.test(how)) host.moveCaret(this, how === "extend", by, String(unit).toLowerCase()); } toString() { return this.#now?.toString() ?? ""; }
 }
 platform(Selection);
-const selection = new Selection(SELECTION);
+const selection = new Selection(SELECTION, document), inFrames = host.field();
 def(window, { getSelection() { return selection; } });
-host.selectionOf = (doc) => doc === document ? selection : host.infoOf(doc).window?.getSelection() ?? null;
+/** Each document that is shown has one of its own. */
+host.selectionOf = (doc) => { if (doc === document) return selection; if (host.worldIn(doc) === undefined) return null; let s = inFrames.get(doc); if (s === undefined) inFrames.set(doc, s = new Selection(SELECTION, doc)); return s; };
 
 // Walking through a tree
 
