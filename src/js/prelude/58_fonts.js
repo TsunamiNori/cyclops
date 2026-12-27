@@ -1,7 +1,8 @@
 // Fonts of the page: `@font-face`, `FontFace` and `document.fonts`.
 //
-// A file is fetched when a script asks for it, when a canvas writes with it, or when somebody takes
-// a picture of the page. Reading a page needs none, and most pages would bring half a megabyte.
+// A file is fetched when a script asks for it, when a canvas writes with it, when a script measures
+// something and text on the page needs it, or when somebody takes a picture of the page. A page that
+// is only read needs none, and most pages would bring half a megabyte.
 // `src/paint/page_fonts.blood` decides which file has which letters.
 (function (host, window) {
 "use strict";
@@ -66,9 +67,16 @@ const fetchFace = (face) => {
 
 // The set of a document. Faces from style sheets come first, in the order of the sheets.
 const SET = new Set(); let sheetFaces = [], byRule = new WeakMap();
-let running = new Set(), finished = [], ready;
-const begin = (face) => { if (running.size === 0) { ready = Promise.withResolvers(); later(() => host.fire(fonts, "loading", { fontfaces: [face] }, FontFaceSetLoadEvent)); } running.add(face); };
-const end = (face) => { running.delete(face); finished.push(face); if (running.size > 0) return; const all = finished; finished = []; ready.resolve(fonts); const good = all.filter((f) => f.status === "loaded"), bad = all.filter((f) => f.status === "error"); host.fire(fonts, "loadingdone", { fontfaces: good }, FontFaceSetLoadEvent); if (bad.length > 0) host.fire(fonts, "loadingerror", { fontfaces: bad }, FontFaceSetLoadEvent); };
+let running = new Set(), finished = [], ready, isReady = true;
+const waiting = () => { if (isReady) { ready = Promise.withResolvers(); isReady = false; } };
+/** Fetches the files that the text of the page needs, as far as nobody did so yet, and says whether there were any. */
+const startMissing = () => { if (byNumber.size === 0) return false; const missing = host.askStyle(host.missingFonts) ?? "", faces = missing === "" ? [] : missing.split(" ").map((n) => byNumber.get(+n)).filter((f) => f.status === "unloaded"); for (const f of faces) fetchFace(f); return faces.length > 0; };
+/** Keeps the promise of `ready` once the page is read and styled, and what its text needs is here. */
+const settleReady = host.settleFonts = () => { if (isReady || running.size > 0 || !host.isStyled()) return; if (byNumber.size > 0) { host.pageSize(); if (startMissing()) return; } isReady = true; ready.resolve(fonts); };
+let isAsked = false;
+host.onLayout = () => { if (byNumber.size === 0 || isAsked) return; isAsked = true; later(() => { isAsked = false; startMissing(); }); };
+const begin = (face) => { if (running.size === 0) { waiting(); later(() => host.fire(fonts, "loading", { fontfaces: [face] }, FontFaceSetLoadEvent)); } running.add(face); };
+const end = (face) => { running.delete(face); finished.push(face); if (running.size > 0) return; const all = finished; finished = []; settleReady(); const good = all.filter((f) => f.status === "loaded"), bad = all.filter((f) => f.status === "error"); host.fire(fonts, "loadingdone", { fontfaces: good }, FontFaceSetLoadEvent); if (bad.length > 0) host.fire(fonts, "loadingerror", { fontfaces: bad }, FontFaceSetLoadEvent); };
 class FontFaceSetLoadEvent extends window.Event { #faces; constructor(type, init = {}) { super(type, init); this.#faces = [...init.fontfaces ?? []]; } get fontfaces() { return this.#faces; } } platform(FontFaceSetLoadEvent);
 const everything = () => { host.indexStyles(); return [...sheetFaces, ...SET].filter((f, i, all) => all.indexOf(f) === i); };
 
@@ -81,7 +89,7 @@ const facesFor = (font, text, all) => {
   return found === "" ? [] : found.split(" ").map((n) => byNumber.get(+n));
 };
 class FontFaceSet extends EventTarget {
-  get size() { return everything().length; } get status() { return running.size > 0 ? "loading" : "loaded"; } get ready() { if (ready === undefined) { ready = Promise.withResolvers(); ready.resolve(fonts); } return ready.promise; }
+  get size() { return everything().length; } get status() { return running.size > 0 ? "loading" : "loaded"; } get ready() { if (ready === undefined) { waiting(); host.indexStyles(); settleReady(); } return ready.promise; }
   add(face) { if (!FACE.has(face)) throw new TypeError("Failed to execute 'add' on 'FontFaceSet': parameter 1 is not of type 'FontFace'."); const a = FACE.get(face); if (a.fromSheet) throw fault("InvalidModificationError", "Failed to execute 'add' on 'FontFaceSet': Cannot add a CSS-connected FontFace."); SET.add(face); rename(face, unquoted(a.family)); return this; }
   delete(face) { if (!SET.delete(face)) return false; rename(face, ""); return true; } clear() { for (const f of [...SET]) this.delete(f); } has(face) { return everything().includes(face); }
   forEach(f, self = undefined) { for (const face of everything()) f.call(self, face, face, this); } values() { return everything().values(); } keys() { return this.values(); } * entries() { for (const f of everything()) yield [f, f]; }

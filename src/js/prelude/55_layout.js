@@ -25,8 +25,8 @@ const windowAt = host.windowAt = (d) => {
   if (d === document) return view; const { frame } = host.infoOf(d);
   return frame === undefined || frame.document !== d || boxOf(frame.element) === undefined ? undefined : host.contentSize(frame.element);
 };
-/** Goes up while a layout runs. */
-let laying = 0;
+/** `laying` goes up while a layout runs, and `runs` is the number of the last one. */
+let laying = 0, runs = 0;
 const layout = (d = document) => { laying++; try { return laidOut(d); } finally { laying--; } };
 /** Runs the layout of the page that `e` is in, unless this is asked by the layout itself. */
 host.settleLayout = (e) => { const d = docOf(e); if (laying === 0 && (d === document || windowAt(d) !== undefined)) layout(d); };
@@ -35,7 +35,7 @@ const laidOut = (d) => {
     const run = () => { host.indexStyles(); return host.askStyle(host.runLayout, view.width, view.height, host.scroll.x, host.scroll.y); };
     // What `@container` changes is known only after a layout. It is no change that a transition starts from.
     host.indexStyles(); if (host.asksContainers) run();
-    host.motionsAt?.(null); return run();
+    host.motionsAt?.(null); const now = run(); if (now !== runs) { runs = now; host.onLayout(); } return;
   }
   const w = windowAt(d), s = scrollOf(d); host.indexStyles(d); return host.askStyle(host.runLayout, w.width, w.height, s.x, s.y, d);
 };

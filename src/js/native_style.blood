@@ -135,8 +135,9 @@ fn Vm.do_style(mut vm: Vm, f: StyleFn, args: Args) -> Value needs { Engine } fai
         .Run => {
             let view = (vm.to_number(a)?, vm.to_number(b)?)
             let scroll = (vm.to_number(c)?, vm.to_number(d)?)
-            if vm.layout.run(mut vm.document, view, scroll) { return .Undefined }
-            return vm.needs() ?? .Undefined
+            if !vm.layout.run(mut vm.document, view, scroll) { if vm.needs() is .Some(needs) { return needs } }
+            // The number of the layout, by which one can tell whether it is a new one.
+            return .Number(vm.layout.runs.to_f64())
         },
         // number, family, weights, size-adjust and three measures, whether slanted, ranges of characters
         .AddFont => {

@@ -25,8 +25,8 @@ const page = `<!doctype html><style>
   <div id=h style="font-family: Broken, Two">A</div>`;
 const server = createServer((q, r) => {
   const name = q.url.slice(1); asked.push(name);
-  if (name === "") { r.setHeader("content-type", "text/html"); r.end("<p>x"); } else if (name === "page") { r.setHeader("content-type", "text/html"); r.setHeader("content-encoding", "br"); r.end(brotliCompressSync(page)); } else if (name === "words.txt") r.end("no font at all");
-  else if (files.includes(name.split("?")[0])) r.end(readFileSync(new URL(name.split("?")[0], folder))); else { r.statusCode = 404; r.end("gone"); }
+  if (name === "") { r.setHeader("content-type", "text/html"); r.end("<p>x"); } else if (name === "ready" || name === "measured") { r.setHeader("content-type", "text/html"); r.end(`<!doctype html><style>${face("Slow", "plain.ttf?slow")} span { font: 100px Slow, monospace }</style><span id=a>A</span>${name === "ready" ? `<script>document.fonts.ready.then(() => { document.title = state + " " + a.getBoundingClientRect().width + " " + [...document.fonts][0].status + " " + document.fonts.status; }); const state = document.readyState;</script>` : ""}`); } else if (name === "page") { r.setHeader("content-type", "text/html"); r.setHeader("content-encoding", "br"); r.end(brotliCompressSync(page)); } else if (name === "words.txt") r.end("no font at all");
+  else if (files.includes(name.split("?")[0])) setTimeout(() => r.end(readFileSync(new URL(name.split("?")[0], folder))), name.endsWith("?slow") ? 200 : 0); else { r.statusCode = 404; r.end("gone"); }
 }).listen(0, "127.0.0.1");
 await new Promise((d) => server.on("listening", d));
 const at = `http://127.0.0.1:${server.address().port}/`, b = await start(), c = await connect(b.url);
@@ -39,11 +39,16 @@ const p = await open("page");
 await test("nothing is fetched to read a page", async () => { same(asked, ["page"], "asked for"); same(await p.run("[document.fonts.size, document.fonts.status, document.fonts.check('10px Two')].join()"), "8,loaded,false", "the set"); });
 await test("a script loads what it names", async () => {
   same(await p.run(`document.fonts.load("bold 10px Two", "A").then((l) => l.map((f) => f.family + f.weight + f.status).join())`), "Twoboldloaded", "loaded");
-  same(await wide(p, "c"), 90, "the bold one"); same(await p.run("[document.fonts.check('bold 10px Two', 'A'), document.fonts.check('10px Two', 'A')].join()"), "true,false", "check");
+  same(await p.run("[document.fonts.check('bold 10px Two', 'A'), document.fonts.check('10px Two', 'A')].join()"), "true,false", "check"); same(await wide(p, "c"), 90, "the bold one");
   same(await p.run(`document.fonts.load("10px Broken").then(() => "good", (e) => e.name)`), "NetworkError", "a file that is no font");
 });
+await test("fonts.ready waits for the page and what its text needs, and measuring brings that too", async () => {
+  const q = await open("ready"); await until(() => q.run("document.title !== ''"), "ready"); same(await q.run("document.title"), "loading 70 loaded loaded", "when it is ready");
+  const m = await open("measured"); same(await wide(m, "a") === 70, false, "at first"); await until(async () => await wide(m, "a") === 70, "the font");
+  same(await (await open("")).run("document.fonts.ready.then((f) => f === document.fonts)"), true, "a page without fonts");
+});
 await test("a picture brings what it shows, and no more", async () => {
-  await p.send("Page.captureScreenshot"); const names = asked.slice(1).sort();
+  await p.send("Page.captureScreenshot"); const names = asked.filter((n) => !/slow|ready|measured|page|^$/.test(n)).sort();
   same(names, ["gone.woff2", "plain.ttf", "plain.woff2", "postscript.otf", "postscript.woff2", "variable.woff2", "words.txt"], "asked for");
   same([await wide(p, "a"), await wide(p, "b"), await wide(p, "c"), await wide(p, "f")], [130, 50, 90, 90], "widths of AV, fi, a bold A and one from the last source");
 });

@@ -210,7 +210,9 @@ const runModule = (s, done) => { const tell = (error) => host.reportIn(host.owne
 /** Style sheets of the page that are on their way. A script waits for those before it. */
 const coming = new Set(); let onStyled, isStarted = false;
 const isUnstyled = () => { for (const e of coming) if (host.isConnected(e)) return true; return false; };
-const styled = (e) => { coming.delete(e); if (onStyled !== undefined && !isUnstyled()) { const f = onStyled; onStyled = undefined; later(f); } };
+const styled = (e) => { coming.delete(e); if (onStyled !== undefined && !isUnstyled()) { const f = onStyled; onStyled = undefined; later(f); } host.settleFonts(); };
+/** Whether the page is read to its end and no style sheet is on its way. */
+host.isStyled = () => isParsed && !isUnstyled();
 const loadStyle = (e) => { if (!/(^|\s)stylesheet(\s|$)/i.test(attr(e, "rel") ?? "") || !has(e, "href") || attr(e, "href") === "") { if (/(^|\s)(preload|modulepreload|prefetch)(\s|$)/i.test(attr(e, "rel") ?? "") && has(e, "href")) later(() => host.fire(e, "load", {})); return; } const url = e.href, known = host.localAnswer(url), cors = attr(e, "crossorigin"), done = (text, isClosed) => { host.setSheet(e, text ?? "", url, isClosed); host.fire(e, text === null ? "error" : "load", {}); styled(e); pendingLoad(-1); }; pendingLoad(1); if (!has(e, "disabled") && !/(^|\s)alternate(\s|$)/i.test(attr(e, "rel")) && host.mediaMatches(attr(e, "media") ?? "") && !isStarted) coming.add(e); if (known !== null) { later(() => done(known.error ? null : host.decode(known.bytes))); return; } host.loadFile(url, "Stylesheet", (error, head, bytes) => done(error !== null || !head.isGood ? null : host.decode(bytes), head?.opaque), { mode: cors === null ? "no-cors" : "cors", credentials: cors === null || cors === "use-credentials" ? "include" : "same-origin", charset: host.encodingName(attr(e, "charset") ?? "") ?? info.charset }); };
 /**
  * A picture is only fetched if somebody would notice: who listens for `load` or `error`, asks for its
@@ -568,7 +570,7 @@ const step = () => {
     if (waits === undefined) { whileReading(s, () => runScript(s, source(s), info.url, true)); continue; }
     const times = OPENED.get(document); texts.delete(s); waits.then(([text, url]) => { if (OPENED.get(document) !== times) return; whileReading(s, () => finish(s, text, url)); later(step); }); return;
   }
-  interactive(); host.fire(document, "DOMContentLoaded", { bubbles: true }); ask("ready", {}); isParsed = true; pendingLoad(0);
+  interactive(); host.fire(document, "DOMContentLoaded", { bubbles: true }); ask("ready", {}); isParsed = true; host.settleFonts(); pendingLoad(0);
 };
 /** More of the page has come, or its end. */
 host.setHook("read", (isAll) => { if (!isOpen || OPENED.has(document)) return; isOpen = !isAll; takeMore(); });

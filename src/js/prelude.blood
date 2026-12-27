@@ -3219,8 +3219,8 @@ const windowAt = host.windowAt = (d) => {
   if (d === document) return view; const { frame } = host.infoOf(d);
   return frame === undefined || frame.document !== d || boxOf(frame.element) === undefined ? undefined : host.contentSize(frame.element);
 };
-/** Goes up while a layout runs. */
-let laying = 0;
+/** `laying` goes up while a layout runs, and `runs` is the number of the last one. */
+let laying = 0, runs = 0;
 const layout = (d = document) => { laying++; try { return laidOut(d); } finally { laying--; } };
 /** Runs the layout of the page that `e` is in, unless this is asked by the layout itself. */
 host.settleLayout = (e) => { const d = docOf(e); if (laying === 0 && (d === document || windowAt(d) !== undefined)) layout(d); };
@@ -3229,7 +3229,7 @@ const laidOut = (d) => {
     const run = () => { host.indexStyles(); return host.askStyle(host.runLayout, view.width, view.height, host.scroll.x, host.scroll.y); };
     // What `@container` changes is known only after a layout. It is no change that a transition starts from.
     host.indexStyles(); if (host.asksContainers) run();
-    host.motionsAt?.(null); return run();
+    host.motionsAt?.(null); const now = run(); if (now !== runs) { runs = now; host.onLayout(); } return;
   }
   const w = windowAt(d), s = scrollOf(d); host.indexStyles(d); return host.askStyle(host.runLayout, w.width, w.height, s.x, s.y, d);
 };
@@ -4766,8 +4766,9 @@ mix(window.Document, {
 "#),
     ("58_fonts.js", r#"// Fonts of the page: `@font-face`, `FontFace` and `document.fonts`.
 //
-// A file is fetched when a script asks for it, when a canvas writes with it, or when somebody takes
-// a picture of the page. Reading a page needs none, and most pages would bring half a megabyte.
+// A file is fetched when a script asks for it, when a canvas writes with it, when a script measures
+// something and text on the page needs it, or when somebody takes a picture of the page. A page that
+// is only read needs none, and most pages would bring half a megabyte.
 // `src/paint/page_fonts.blood` decides which file has which letters.
 (function (host, window) {
 "use strict";
@@ -4832,9 +4833,16 @@ const fetchFace = (face) => {
 
 // The set of a document. Faces from style sheets come first, in the order of the sheets.
 const SET = new Set(); let sheetFaces = [], byRule = new WeakMap();
-let running = new Set(), finished = [], ready;
-const begin = (face) => { if (running.size === 0) { ready = Promise.withResolvers(); later(() => host.fire(fonts, "loading", { fontfaces: [face] }, FontFaceSetLoadEvent)); } running.add(face); };
-const end = (face) => { running.delete(face); finished.push(face); if (running.size > 0) return; const all = finished; finished = []; ready.resolve(fonts); const good = all.filter((f) => f.status === "loaded"), bad = all.filter((f) => f.status === "error"); host.fire(fonts, "loadingdone", { fontfaces: good }, FontFaceSetLoadEvent); if (bad.length > 0) host.fire(fonts, "loadingerror", { fontfaces: bad }, FontFaceSetLoadEvent); };
+let running = new Set(), finished = [], ready, isReady = true;
+const waiting = () => { if (isReady) { ready = Promise.withResolvers(); isReady = false; } };
+/** Fetches the files that the text of the page needs, as far as nobody did so yet, and says whether there were any. */
+const startMissing = () => { if (byNumber.size === 0) return false; const missing = host.askStyle(host.missingFonts) ?? "", faces = missing === "" ? [] : missing.split(" ").map((n) => byNumber.get(+n)).filter((f) => f.status === "unloaded"); for (const f of faces) fetchFace(f); return faces.length > 0; };
+/** Keeps the promise of `ready` once the page is read and styled, and what its text needs is here. */
+const settleReady = host.settleFonts = () => { if (isReady || running.size > 0 || !host.isStyled()) return; if (byNumber.size > 0) { host.pageSize(); if (startMissing()) return; } isReady = true; ready.resolve(fonts); };
+let isAsked = false;
+host.onLayout = () => { if (byNumber.size === 0 || isAsked) return; isAsked = true; later(() => { isAsked = false; startMissing(); }); };
+const begin = (face) => { if (running.size === 0) { waiting(); later(() => host.fire(fonts, "loading", { fontfaces: [face] }, FontFaceSetLoadEvent)); } running.add(face); };
+const end = (face) => { running.delete(face); finished.push(face); if (running.size > 0) return; const all = finished; finished = []; settleReady(); const good = all.filter((f) => f.status === "loaded"), bad = all.filter((f) => f.status === "error"); host.fire(fonts, "loadingdone", { fontfaces: good }, FontFaceSetLoadEvent); if (bad.length > 0) host.fire(fonts, "loadingerror", { fontfaces: bad }, FontFaceSetLoadEvent); };
 class FontFaceSetLoadEvent extends window.Event { #faces; constructor(type, init = {}) { super(type, init); this.#faces = [...init.fontfaces ?? []]; } get fontfaces() { return this.#faces; } } platform(FontFaceSetLoadEvent);
 const everything = () => { host.indexStyles(); return [...sheetFaces, ...SET].filter((f, i, all) => all.indexOf(f) === i); };
 
@@ -4847,7 +4855,7 @@ const facesFor = (font, text, all) => {
   return found === "" ? [] : found.split(" ").map((n) => byNumber.get(+n));
 };
 class FontFaceSet extends EventTarget {
-  get size() { return everything().length; } get status() { return running.size > 0 ? "loading" : "loaded"; } get ready() { if (ready === undefined) { ready = Promise.withResolvers(); ready.resolve(fonts); } return ready.promise; }
+  get size() { return everything().length; } get status() { return running.size > 0 ? "loading" : "loaded"; } get ready() { if (ready === undefined) { waiting(); host.indexStyles(); settleReady(); } return ready.promise; }
   add(face) { if (!FACE.has(face)) throw new TypeError("Failed to execute 'add' on 'FontFaceSet': parameter 1 is not of type 'FontFace'."); const a = FACE.get(face); if (a.fromSheet) throw fault("InvalidModificationError", "Failed to execute 'add' on 'FontFaceSet': Cannot add a CSS-connected FontFace."); SET.add(face); rename(face, unquoted(a.family)); return this; }
   delete(face) { if (!SET.delete(face)) return false; rename(face, ""); return true; } clear() { for (const f of [...SET]) this.delete(f); } has(face) { return everything().includes(face); }
   forEach(f, self = undefined) { for (const face of everything()) f.call(self, face, face, this); } values() { return everything().values(); } keys() { return this.values(); } * entries() { for (const f of everything()) yield [f, f]; }
@@ -6770,7 +6778,9 @@ const runModule = (s, done) => { const tell = (error) => host.reportIn(host.owne
 /** Style sheets of the page that are on their way. A script waits for those before it. */
 const coming = new Set(); let onStyled, isStarted = false;
 const isUnstyled = () => { for (const e of coming) if (host.isConnected(e)) return true; return false; };
-const styled = (e) => { coming.delete(e); if (onStyled !== undefined && !isUnstyled()) { const f = onStyled; onStyled = undefined; later(f); } };
+const styled = (e) => { coming.delete(e); if (onStyled !== undefined && !isUnstyled()) { const f = onStyled; onStyled = undefined; later(f); } host.settleFonts(); };
+/** Whether the page is read to its end and no style sheet is on its way. */
+host.isStyled = () => isParsed && !isUnstyled();
 const loadStyle = (e) => { if (!/(^|\s)stylesheet(\s|$)/i.test(attr(e, "rel") ?? "") || !has(e, "href") || attr(e, "href") === "") { if (/(^|\s)(preload|modulepreload|prefetch)(\s|$)/i.test(attr(e, "rel") ?? "") && has(e, "href")) later(() => host.fire(e, "load", {})); return; } const url = e.href, known = host.localAnswer(url), cors = attr(e, "crossorigin"), done = (text, isClosed) => { host.setSheet(e, text ?? "", url, isClosed); host.fire(e, text === null ? "error" : "load", {}); styled(e); pendingLoad(-1); }; pendingLoad(1); if (!has(e, "disabled") && !/(^|\s)alternate(\s|$)/i.test(attr(e, "rel")) && host.mediaMatches(attr(e, "media") ?? "") && !isStarted) coming.add(e); if (known !== null) { later(() => done(known.error ? null : host.decode(known.bytes))); return; } host.loadFile(url, "Stylesheet", (error, head, bytes) => done(error !== null || !head.isGood ? null : host.decode(bytes), head?.opaque), { mode: cors === null ? "no-cors" : "cors", credentials: cors === null || cors === "use-credentials" ? "include" : "same-origin", charset: host.encodingName(attr(e, "charset") ?? "") ?? info.charset }); };
 /**
  * A picture is only fetched if somebody would notice: who listens for `load` or `error`, asks for its
@@ -7128,7 +7138,7 @@ const step = () => {
     if (waits === undefined) { whileReading(s, () => runScript(s, source(s), info.url, true)); continue; }
     const times = OPENED.get(document); texts.delete(s); waits.then(([text, url]) => { if (OPENED.get(document) !== times) return; whileReading(s, () => finish(s, text, url)); later(step); }); return;
   }
-  interactive(); host.fire(document, "DOMContentLoaded", { bubbles: true }); ask("ready", {}); isParsed = true; pendingLoad(0);
+  interactive(); host.fire(document, "DOMContentLoaded", { bubbles: true }); ask("ready", {}); isParsed = true; host.settleFonts(); pendingLoad(0);
 };
 /** More of the page has come, or its end. */
 host.setHook("read", (isAll) => { if (!isOpen || OPENED.has(document)) return; isOpen = !isAll; takeMore(); });

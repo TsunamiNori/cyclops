@@ -1,7 +1,7 @@
 // Pictures and PDFs over HTTP: what `cyclops api` answers, and what it refuses.
 //
 //   CYCLOPS=./cyclops node tools/api.mjs
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import { connect } from "node:net";
@@ -85,6 +85,7 @@ try {
   const before = [browsers(), folders(small), folders(rude)]; small.p.kill("SIGTERM"); rude.p.kill("SIGKILL"); await rest(500); is("the browsers end with their server", [before, browsers(), folders(small)], [[2, 1, 1], 0, 0]);
   const next = await start([]); is("what a dead server left is swept", folders(rude), 0); next.p.removeAllListeners("exit"); next.p.kill();
   const left = readdirSync(folder, { recursive: true }).filter((n) => /out\.|page\.html/.test(n)); is("nothing stays on the disk", left, []);
+  for (const words of [["api", "--help"], ["serve", "-h"], ["fetch", "--help"], ["--help"]]) { const said = spawnSync(process.env.CYCLOPS ?? "./cyclops", words, { encoding: "utf8", timeout: 5000 }); is(`${words.join(" ")} tells how to use it`, [said.status, said.stdout.startsWith("cyclops fetch URL")], [0, true]); }
   is("others need a key", await start(["--host", "0.0.0.0"], { CYCLOPS_ACCESS_KEY: "" }).then((s) => (s.p.kill(), "started"), (e) => e.code), 2);
 } finally { for (const s of [open, walled, locked]) { s.p.removeAllListeners("exit"); s.p.kill(); } site.closeAllConnections(); site.close(); }
 console.log(`${all - bad} of ${all} answers`);
