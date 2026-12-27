@@ -151,7 +151,7 @@ fn Layout.rule_text(mut l: Layout, doc: cyclops.dom.Document, node: u64, look: L
 fn Layout.outer_wants(mut l: Layout, doc: cyclops.dom.Document, c: u64, its: Look, depth: u64) -> Wants {
     let (margin, padding) = (l.edges(doc, its.margin, 0.0, its.size), l.edges(doc, its.padding, 0.0, its.size))
     let extra = padding.left + padding.right + its.border.left + its.border.right
-    let own = l.outer(doc, its, its.width, UNKNOWN, extra)
+    let own = l.wide(doc, c, its, its.width, UNKNOWN, extra, UNKNOWN, depth)
     let w = Wants { least: own, most: own }
     if !is_known(own) || its.inner == Inner.Table || its.display == V_TABLE_CELL {
         if its.natural is .Some(_) {
@@ -168,8 +168,8 @@ fn Layout.outer_wants(mut l: Layout, doc: cyclops.dom.Document, c: u64, its: Loo
             } else if its.width == V_MAX_CONTENT { w.least = w.most } else if its.width == V_MIN_CONTENT { w.most = w.least }
         }
     }
-    let most = l.outer(doc, its, its.max_width, UNKNOWN, extra)
-    let least = l.outer(doc, its, its.min_width, UNKNOWN, extra)
+    let most = l.wide(doc, c, its, its.max_width, UNKNOWN, extra, UNKNOWN, depth)
+    let least = l.wide(doc, c, its, its.min_width, UNKNOWN, extra, UNKNOWN, depth)
     if is_known(most) { w = Wants { least: std.f64.min(w.least, most), most: std.f64.min(w.most, most) } }
     if is_known(least) { w = Wants { least: std.f64.max(w.least, least), most: std.f64.max(w.most, least) } }
     let sides = if its.display == V_TABLE_CELL { 0.0 } else { margin.left + margin.right }

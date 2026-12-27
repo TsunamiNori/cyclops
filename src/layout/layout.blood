@@ -311,6 +311,36 @@ fn Layout.outer(mut l: Layout, doc: cyclops.dom.Document, look: Look, value: u32
     if !is_known(v) { v } else if look.is_border_box { std.f64.max(v, extra) } else { v + extra }
 }
 
+/// The same for a width that may be a word: `stretch` takes the `free` room, the others go by the content.
+/// Pictures and tables have ways of their own for those.
+fn Layout.wide(mut l: Layout, doc: cyclops.dom.Document, node: u64, look: Look, value: u32, whole: f64, extra: f64, free: f64, depth: u64) -> f64 {
+    if value == V_STRETCH { return if is_known(free) { std.f64.max(free, extra) } else { UNKNOWN } }
+    if !is_by_content(value) { return l.outer(doc, look, value, whole, extra) }
+    if look.natural.is_some() || look.inner == Inner.Table || value == V_FIT_CONTENT && !is_known(free) { return UNKNOWN }
+    let w = l.wants(doc, node, depth)
+    extra + (if value == V_MAX_CONTENT { w.most } else if value == V_MIN_CONTENT { w.least } else { std.f64.max(w.least, std.f64.min(free - extra, w.most)) })
+}
+
+/// The same for a height. What goes by the content is not known before the content is.
+fn Layout.high(mut l: Layout, doc: cyclops.dom.Document, look: Look, value: u32, whole: f64, extra: f64, free: f64) -> f64 {
+    if value != V_STRETCH { l.outer(doc, look, value, whole, extra) } else if is_known(free) { std.f64.max(free, extra) } else { UNKNOWN }
+}
+
+fn is_by_content(value: u32) -> bool { value is V_MAX_CONTENT | V_MIN_CONTENT | V_FIT_CONTENT }
+
+fn stretches_down(look: Look) -> bool { look.height == V_STRETCH || look.min_height == V_STRETCH || look.max_height == V_STRETCH }
+
+/// The height that `stretch` stands for. A margin that falls together with that of the box around takes nothing.
+fn Layout.free_height(mut l: Layout, doc: cyclops.dom.Document, e: u64, look: Look, known: f64, m: Sides) -> f64 {
+    if !is_known(known) || !stretches_down(look) { return UNKNOWN }
+    let above = doc.above(e)
+    if above == NIL || look.outer != Outer.Block || look.is_out || look.float != V_NONE { return known - m.top - m.bottom }
+    let its = l.look(doc, above)
+    if its.inner != Inner.Flow || l.keeps_floats(doc, above, false) { return known - m.top - m.bottom }
+    let padding = l.edges(doc, its.padding, 0.0, its.size)
+    known - (if its.border.top + padding.top > 0.0 { m.top } else { 0.0 }) - (if its.border.bottom + padding.bottom > 0.0 { m.bottom } else { 0.0 })
+}
+
 fn is_same(a: f64, b: f64) -> bool { a == b || (!is_known(a) && !is_known(b)) }
 
 fn is_same_rect(a: Rect, b: Rect) -> bool { a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height }
@@ -353,20 +383,18 @@ fn Layout.block(mut l: Layout, doc: cyclops.dom.Document, e: u64, x: f64, y: f64
     let extra_x = p.left + p.right
     let extra_y = p.top + p.bottom
     let free = std.f64.max(0.0, room - m.left - m.right)
-    let width = if is_known(given.0) { given.0 } else { l.outer(doc, look, look.width, part_of, extra_x) }
-    let whole = if is_known(given.1) { given.1 } else if is_cell { UNKNOWN } else { l.outer(doc, look, look.height, holder.known, extra_y - named) }
+    let free_y = l.free_height(doc, e, look, holder.known, m)
+    let whole = if is_known(given.1) { given.1 } else if is_cell { UNKNOWN } else { l.high(doc, look, look.height, holder.known, extra_y - named, free_y) }
+    let width = if is_known(given.0) { given.0 } else if is_known(look.ratio) && is_known(whole) && is_by_content(look.width) { UNKNOWN } else { l.wide(doc, e, look, look.width, part_of, extra_x, free, 0) }
     if look.inner == Inner.Table && !is_known(given.0) { width = l.table_width(doc, e, look, width, free, extra_x) } else if !is_known(width) {
         width = if !(look.natural is .None) {
             let own = l.natural_size(doc, look, UNKNOWN, if is_known(whole) { std.f64.max(0.0, whole - extra_y) } else { UNKNOWN }).0
             if look.is_fluid && own == 0.0 { own = free - extra_x }
             (if is_known(whole) { own } else { l.in_shape(doc, look, own, part_of, holder.known, (extra_x, extra_y)) }) + extra_x
-        } else if is_known(look.ratio) && is_known(whole) { whole * look.ratio } else if shrinks || look.width == V_MAX_CONTENT || look.width == V_MIN_CONTENT || look.width == V_FIT_CONTENT {
-            let w = l.wants(doc, e, 0)
-            (if look.width == V_MAX_CONTENT { w.most } else if look.width == V_MIN_CONTENT { w.least } else { std.f64.max(w.least, std.f64.min(free - extra_x, w.most)) }) + extra_x
-        } else { std.f64.max(free, extra_x) }
+        } else if is_known(look.ratio) && is_known(whole) { if look.is_border_box { whole * look.ratio } else { std.f64.max(0.0, whole - extra_y) * look.ratio + extra_x } } else if shrinks { l.wide(doc, e, look, V_FIT_CONTENT, part_of, extra_x, free, 0) } else { std.f64.max(free, extra_x) }
     }
-    let most = l.outer(doc, look, look.max_width, part_of, extra_x)
-    let least = l.outer(doc, look, look.min_width, part_of, extra_x)
+    let most = l.wide(doc, e, look, look.max_width, part_of, extra_x, free, 0)
+    let least = l.wide(doc, e, look, look.min_width, part_of, extra_x, free, 0)
     if is_known(most) { width = std.f64.min(width, most) }
     if is_known(least) { width = std.f64.max(width, least) }
     if !shrinks && width < room && !is_known(given.0) && look.margin.3 == V_AUTO && !is_cell {
@@ -383,8 +411,8 @@ fn Layout.block(mut l: Layout, doc: cyclops.dom.Document, e: u64, x: f64, y: f64
         at.x += if is_known(left) { left } else { 0.0 - either(right, 0.0) }
         at.y += if is_known(top) { top } else { 0.0 - either(bottom, 0.0) }
     }
-    let highest = l.outer(doc, look, look.max_height, holder.known, extra_y - named)
-    let lowest = if is_cell { l.outer(doc, look, look.height, UNKNOWN, extra_y) } else { l.outer(doc, look, look.min_height, holder.known, extra_y - named) }
+    let highest = l.high(doc, look, look.max_height, holder.known, extra_y - named, free_y)
+    let lowest = if is_cell { l.outer(doc, look, look.height, UNKNOWN, extra_y) } else { l.high(doc, look, look.min_height, holder.known, extra_y - named, free_y) }
     let fills = false
     if doc.is_quirky && !is_known(whole) && !is_known(look.ratio) && (doc.nodes[e].name is "html" | "body") && doc.is_quirky_at(e) {
         // On an old page these two are never lower than the window.
@@ -401,7 +429,7 @@ fn Layout.block(mut l: Layout, doc: cyclops.dom.Document, e: u64, x: f64, y: f64
             lowest = std.f64.max(either(lowest, 0.0), if is_known(highest) { std.f64.min(fill, highest) } else { fill })
         }
     }
-    if !is_known(whole) && is_known(look.ratio) && look.natural.is_none() { lowest = std.f64.max(either(lowest, 0.0), width / look.ratio) }
+    if !is_known(whole) && is_known(look.ratio) && look.natural.is_none() { lowest = std.f64.max(either(lowest, 0.0), if look.is_border_box { width / look.ratio } else { std.f64.max(0.0, width - extra_x) / look.ratio + extra_y }) }
     if is_known(whole) {
         if is_known(highest) { whole = std.f64.min(whole, highest) }
         if is_known(lowest) { whole = std.f64.max(whole, lowest) }
@@ -463,6 +491,8 @@ fn Layout.block(mut l: Layout, doc: cyclops.dom.Document, e: u64, x: f64, y: f64
     if is_own { l.floats = move outside }
     // A table is never lower than its rows.
     let height = if look.inner == Inner.Table { std.f64.max(either(whole, 0.0), content + extra_y) } else { either(whole, content + extra_y) }
+    if is_by_content(look.max_height) { highest = content + extra_y }
+    if is_by_content(look.min_height) { lowest = content + extra_y }
     if is_known(highest) { height = std.f64.min(height, highest) }
     if is_known(lowest) { height = std.f64.max(height, lowest) }
     l.placed[e].rect.height = height
@@ -489,7 +519,7 @@ fn Layout.block(mut l: Layout, doc: cyclops.dom.Document, e: u64, x: f64, y: f64
     if !is_known(l.base) { l.base = old_base }
     if is_known(old_first) { l.first = old_first }
     let done = Size { width: width + m.left + m.right, height: height + m.top + m.bottom, margin: m }
-    let uses_known = l.is_part(look.height) || l.is_part(look.max_height) || l.is_part(look.min_height)
+    let uses_known = l.is_part(look.height) || l.is_part(look.max_height) || l.is_part(look.min_height) || stretches_down(look)
     let now = l.placed[e]
     l.placed[e] = Placed {
         run: now.run, rect: now.rect, scroll: now.scroll, memo: if is_kept { l.runs } else { 0 }, x, y, room, shrinks, given, known: holder.known, uses_known
@@ -654,8 +684,9 @@ fn Layout.absolute(mut l: Layout, doc: cyclops.dom.Document, e: u64, x: f64, y: 
     let given = (UNKNOWN, UNKNOWN)
     // A picture keeps its size, wherever its edges are held.
     let keeps = look.is_picture || look.is_stiff
-    if !keeps && is_known(left) && is_known(right) && look.width == V_AUTO { given.0 = std.f64.max(0.0, around.width - left - right) }
-    if !keeps && is_known(top) && is_known(bottom) && look.height == V_AUTO { given.1 = std.f64.max(0.0, around.height - top - bottom) }
+    let m = l.edges(doc, look.margin, around.width, look.size)
+    if look.width == V_STRETCH || !keeps && is_known(left) && is_known(right) && look.width == V_AUTO { given.0 = std.f64.max(0.0, around.width - either(left, 0.0) - either(right, 0.0) - m.left - m.right) }
+    if !keeps && is_known(top) && is_known(bottom) && look.height == V_AUTO { given.1 = std.f64.max(0.0, around.height - top - bottom - m.top - m.bottom) }
     let from = (if is_known(left) { around.x + left } else { x }, if is_known(top) { around.y + top } else { y })
     let d = l.block(doc, e, from.0, from.1, around.width, Holder { node: holder, known: around.height }, true, given)
     let dx = if !is_known(left) && is_known(right) { around.x + around.width - right - d.width - x } else { 0.0 }
@@ -1003,11 +1034,11 @@ fn Layout.beside(mut l: Layout, doc: cyclops.dom.Document, c: u64, its: Look, lo
     let near = if its.margin.3 == V_AUTO { 0.0 } else { std.f64.max(margin.left, 0.0) }
     let far = if its.margin.1 == V_AUTO { 0.0 } else { std.f64.max(margin.right, 0.0) }
     // Without a width of its own it takes what there is.
-    let is_wide = its.inner == Inner.Table || its.natural.is_some() || its.width == V_MAX_CONTENT || its.width == V_MIN_CONTENT || its.width == V_FIT_CONTENT
+    let is_wide = its.inner == Inner.Table || its.natural.is_some() || is_by_content(its.width)
     let least = if is_wide { l.outer_wants(doc, c, its, 0).least - margin.left - margin.right } else { extra }
-    let own = l.outer(doc, its, its.width, f.room, extra)
+    let own = if is_wide { l.outer(doc, its, its.width, f.room, extra) } else { l.wide(doc, c, its, its.width, f.room, extra, std.f64.max(0.0, f.room - margin.left - margin.right), 0) }
     if is_known(own) { least = if its.inner == Inner.Table { std.f64.max(own, least) } else { own } }
-    let (narrowest, widest) = (l.outer(doc, its, its.min_width, f.room, extra), l.outer(doc, its, its.max_width, f.room, extra))
+    let (narrowest, widest) = (l.wide(doc, c, its, its.min_width, f.room, extra, UNKNOWN, 0), l.wide(doc, c, its, its.max_width, f.room, extra, UNKNOWN, 0))
     if is_known(widest) { least = std.f64.min(least, widest) }
     if is_known(narrowest) { least = std.f64.max(least, narrowest) }
     let first = l.first

@@ -264,7 +264,7 @@ fn Layout.ask(mut l: Layout, doc: cyclops.dom.Document, node: u64, least: f64, c
         return
     }
     let padding = l.edges(doc, its.padding, 0.0, its.size)
-    let width = l.outer(doc, its, its.width, UNKNOWN, padding.left + padding.right + its.border.left + its.border.right)
+    let width = l.wide(doc, node, its, its.width, UNKNOWN, padding.left + padding.right + its.border.left + its.border.right, UNKNOWN, 0)
     if is_known(width) { c.asked[col] = std.f64.max(either(c.asked[col], 0.0), std.f64.max(width, least)) }
 }
 

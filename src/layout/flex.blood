@@ -211,10 +211,11 @@ fn Layout.start_row(mut l: Layout, doc: cyclops.dom.Document, mut item: FlexItem
     let margin = l.edges(doc, its.margin, room, its.size)
     item.margins = margin.left + margin.right
     let extra = padding.left + padding.right + its.border.left + its.border.right
-    let width = l.outer(doc, its, its.width, room, extra)
-    let basis = if its.basis == V_AUTO { width } else { l.outer(doc, its, its.basis, room, extra) }
-    let most = l.outer(doc, its, its.max_width, room, extra)
-    let least = l.outer(doc, its, its.min_width, room, extra)
+    let free = std.f64.max(0.0, room - item.margins)
+    let width = l.wide(doc, item.node, its, its.width, room, extra, free, 0)
+    let basis = if its.basis == V_AUTO { width } else { l.wide(doc, item.node, its, its.basis, room, extra, free, 0) }
+    let most = l.wide(doc, item.node, its, its.max_width, room, extra, free, 0)
+    let least = l.wide(doc, item.node, its, its.min_width, room, extra, free, 0)
     let own: f64 = 0.0
     if its.natural.is_some() {
         let extra_y = padding.top + padding.bottom + its.border.top + its.border.bottom
@@ -371,13 +372,13 @@ fn Layout.column(mut l: Layout, doc: cyclops.dom.Document, look: Look, move item
         let margins = g.size.margin.top + g.size.margin.bottom
         items[i].margins = margins
         let known = if is_known(height) { height } else { UNKNOWN }
-        let basis = l.outer(doc, its, its.basis, known, extra)
+        let basis = l.high(doc, its, its.basis, known, extra, known - margins)
         if is_known(basis) && its.basis != V_AUTO { items[i].base = basis + margins } else if its.basis != V_AUTO && its.height != V_AUTO && its.natural.is_none() {
             // A share of a height that nobody knows: then the content counts, not what `height` says.
             items[i].base = l.content_height(doc, item.node) + extra + margins
         }
-        let most = l.outer(doc, its, its.max_height, known, extra)
-        let least = l.outer(doc, its, its.min_height, known, extra)
+        let most = l.high(doc, its, its.max_height, known, extra, known - margins)
+        let least = l.high(doc, its, its.min_height, known, extra, known - margins)
         if is_known(most) { items[i].most = most + margins }
         items[i].least = if its.min_height != V_AUTO && is_known(least) { least + margins } else if its.clips { extra + margins } else if its.height != V_AUTO && its.natural.is_none() {
             std.f64.min(g.size.height, l.content_height(doc, item.node) + extra + margins)

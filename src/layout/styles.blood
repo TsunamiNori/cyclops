@@ -342,7 +342,7 @@ fn Styles.block(mut s: Styles, names: Vec<str>, values: Vec<str>, important: Vec
     s.supplies += 1
     let out: Vec<Declaration> = []
     for name in names { if name is "container-type" | "container-name" { s.has_containers = true } }
-    for i in 0..names.len() { out.push(Declaration { name: s.words.id(names[i]), value: s.words.id(values[i]), important: important[i] }) }
+    for i in 0..names.len() { out.push(Declaration { name: s.words.id(names[i]), value: if values[i].starts_with("-") { s.words.id(plain_name(values[i])) } else { s.words.id(values[i]) }, important: important[i] }) }
     .Here(out)
 }
 
@@ -604,6 +604,17 @@ fn Styles.want_rule(mut s: Styles, rule: u32) {
     if !(s.blocks[rule.to_u64()] is .Unknown) { return }
     s.blocks[rule.to_u64()] = .Asked
     s.needs.push(.Rule(rule))
+}
+
+/// What a size from the time before the standard is called today.
+fn plain_name(value: str) -> str {
+    match value {
+        "-webkit-fill-available" | "-moz-available" => "stretch",
+        "-webkit-max-content" | "-moz-max-content" => "max-content",
+        "-webkit-min-content" | "-moz-min-content" => "min-content",
+        "-webkit-fit-content" | "-moz-fit-content" => "fit-content",
+        _ => value.clone(),
+    }
 }
 
 /// Whether `all` leaves this property as it is.

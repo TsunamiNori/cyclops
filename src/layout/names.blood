@@ -41,7 +41,7 @@ fn first_words() -> Vec<str> {
         "mask", "mask-image", "open", "disclosure-closed", "disclosure-open", "summary",
         "animation", "animation-name", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state",
         "rotate", "scale", "translate", "mask-size", "mask-position", "mask-repeat", "container-type", "container-name", "contents",
-        "all", "direction", "unicode-bidi",
+        "all", "direction", "unicode-bidi", "stretch",
     ]
 }
 
@@ -269,3 +269,4 @@ const MASK_PARTS: [u32; 4] = [214, 228, 229, 230]
 const P_ALL: u32 = 234
 const P_DIRECTION: u32 = 235
 const P_UNICODE_BIDI: u32 = 236
+const V_STRETCH: u32 = 237

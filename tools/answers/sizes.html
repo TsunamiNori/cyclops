@@ -1,0 +1,49 @@
+<!doctype html><meta charset=utf-8>
+<style>
+body{margin:10px;font:20px Arial}.o{width:400px;height:200px;margin-bottom:5px;background:#eee}.t{background:#acf;margin:0 10px;padding:0 5px;border:1px solid}
+.fl{display:flex}.gr{display:grid;grid-template-columns:200px 200px}
+</style>
+<div class=o><div class=t style="width:stretch">some words</div></div>
+<div class=o><div class=t style="width:-webkit-fill-available">some words</div></div>
+<div class=o><div class=t style="width:stretch;box-sizing:border-box">some words</div></div>
+<div class=o><span class=t style="display:inline-block;width:stretch">some words</span></div>
+<div class=o><div class=t style="float:left;width:stretch">some words</div></div>
+<div class=o><div class=t style="height:stretch">some words</div></div>
+<div class=o><div class=t style="height:-webkit-fill-available;margin:7px 0">some words</div></div>
+<div class=o style="height:auto"><div class=t style="height:stretch">some words</div></div>
+<div class=o><div class=t style="max-width:max-content">some words</div></div>
+<div class=o><div class=t style="max-width:min-content">some longerword here</div></div>
+<div class=o><div class=t style="max-width:fit-content">some words</div></div>
+<div class=o><div class=t style="width:20px;min-width:max-content">some words</div></div>
+<div class=o><div class=t style="width:20px;min-width:min-content">some words</div></div>
+<div class=o><div class=t style="width:20px;min-width:fit-content">some words</div></div>
+<div class=o><div class=t style="width:50px;min-width:stretch">some words</div></div>
+<div class=o><div class=t style="width:900px;max-width:stretch">some words</div></div>
+<div class=o><div class=t style="height:10px;min-height:max-content">some words</div></div>
+<div class=o><div class=t style="height:150px;max-height:min-content">some words</div></div>
+<div class=o><div class=t style="height:max-content">some words</div></div>
+<div class="o fl"><div class=t style="width:max-content">some words</div><div class=t style="min-width:max-content;flex:1">other words</div></div>
+<div class="o fl"><div class=t style="max-width:max-content;flex:1">some words</div><div class=t style="flex:1">x</div></div>
+<div class="o gr"><div class=t style="width:max-content">some words</div><div class=t style="max-width:max-content">other words</div></div>
+<div class=o style="position:relative"><div class=t style="position:absolute;left:20px;width:max-content">some words</div></div>
+<div class=o style="position:relative"><div class=t style="position:absolute;left:20px;width:stretch">some words</div></div>
+<div class=o><img class=t style="width:stretch;height:20px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='30' height='10'/>"></div>
+<div class=o><textarea class=t style="width:stretch;height:30px"></textarea></div>
+<div class=o style="padding:6px"><div class=t style="height:stretch;margin:7px 0">some words</div></div>
+<div class=o style="overflow:hidden"><div class=t style="height:stretch;margin:7px 0">some words</div></div>
+<div class=o style="position:relative"><div class=t style="position:absolute;left:0;right:0">some words</div></div>
+<div class=o><div class=t style="width:-webkit-fit-content">some words</div></div>
+<div class=o><div class=t style="width:max-content;height:40px;aspect-ratio:3">some words</div></div>
+<div class=o><table class=t style="width:max-content"><tr><td>some words</table></div>
+<div class=o><table class=t style="width:stretch"><tr><td>some words</table></div>
+<div class=o><img class=t style="width:max-content;height:20px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='30' height='10'/>"></div>
+<div class="o fl"><div class=t style="height:stretch">some words</div><div class=t style="height:50px">x</div></div>
+<div class="o fl" style="flex-direction:column"><div class=t style="flex-basis:min-content">some words</div><div class=t style="min-height:stretch">x</div></div>
+<div class="o gr" style="grid-template-rows:80px"><div class=t style="height:stretch">some words</div><div class=t style="align-self:center;max-height:stretch">x</div></div>
+<div class=o style="position:relative"><div class=t style="position:absolute;top:0;bottom:10px;left:5px;right:20%;margin:3px 7px;box-sizing:border-box">some words</div></div>
+<div class=o style="position:relative"><div class=t style="position:absolute;inset:0;margin:auto;width:50px;height:50px">x</div></div>
+<div class=o style="position:relative"><div class=t style="position:absolute;inset:0;margin:0 auto">x</div></div>
+<div class=o><div class=t style="width:90px;aspect-ratio:3">x</div></div>
+<div class=o><div class=t style="width:90px;aspect-ratio:3;box-sizing:border-box">x</div></div>
+<div class=o><div class=t style="aspect-ratio:3">x</div></div>
+<script>function answer(){return [...document.querySelectorAll(".t")].map(e=>{const b=e.getBoundingClientRect(),o=e.closest(".o").getBoundingClientRect();return [e.getAttribute("style"),b.x-o.x,b.y-o.y,b.width,b.height]}).concat([[["width","stretch"],["height","-webkit-fill-available"],["max-width","max-content"],["min-width","fit-content"],["min-height","stretch"],["width","bogus"]].map(p=>CSS.supports(...p))])}</script>

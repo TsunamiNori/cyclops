@@ -381,7 +381,7 @@ const declares = host.declares = (name, value) => {
   name = name.toLowerCase(); name = ALIASES[name] ?? name;
   if (name === "display") return !/^(-ms-|ruby|run-in|math)/i.test(value);
   if (/^grid/.test(name)) return !/\b(subgrid|masonry)\b/i.test(value);
-  if (/^((min|max)-)?(width|height)$|^flex-basis$/.test(name)) return !/^[a-z-]+$/i.test(value) || /^(auto|none|min-content|max-content|fit-content|content)$/i.test(value);
+  if (/^((min|max)-)?(width|height)$|^flex-basis$/.test(name)) return !/^[a-z-]+$/i.test(value) || /^(auto|none|(-webkit-)?(min|max|fit)-content|content|stretch|-webkit-fill-available)$/i.test(value);
   return true;
 };
 const isSelector = (text) => { if (split(text, ",").length !== 1) return false; try { host.matches(document.documentElement ?? document.createElement("i"), text); return true; } catch { return false; } };

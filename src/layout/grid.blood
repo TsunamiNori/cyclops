@@ -476,7 +476,7 @@ fn Layout.grid(mut l: Layout, doc: cyclops.dom.Document, e: u64, look: Look, x: 
     for item in g.items {
         let to = std.num.min(item.col + item.wide, widths.len())
         let width = lefts[to - 1] + widths[to - 1] - lefts[item.col]
-        let own = l.gauge(doc, item.node, lefts[item.col], y, width, holder, !l.fills(doc, item.node, look), (l.filled(doc, item.node, look, width), UNKNOWN))
+        let own = l.gauge(doc, item.node, lefts[item.col], y, width, l.area(doc, item.node, holder, UNKNOWN), !l.fills(doc, item.node, look), (l.filled(doc, item.node, look, width), UNKNOWN))
         sizes.push(own)
         tall.push(Load { from: item.row, span: item.tall, least: own.size.height, most: own.size.height })
     }
@@ -502,10 +502,13 @@ fn Layout.grid(mut l: Layout, doc: cyclops.dom.Document, e: u64, look: Look, x: 
         let across = l.across(doc, flex[0], r, high, ups[item.row], sizes[i].first)
         dy = across.0
         given = if doc.is_element(item.node) && l.look(doc, item.node).is_picture { UNKNOWN } else { across.1 }
-        let _ = l.place(doc, item.node, lefts[item.col] + dx, tops[item.row] + dy, width, holder, !fills, (l.filled(doc, item.node, look, width), given))
+        let _ = l.place(doc, item.node, lefts[item.col] + dx, tops[item.row] + dy, width, l.area(doc, item.node, holder, high), !fills, (l.filled(doc, item.node, look, width), given))
     }
     if heights.is_empty() { 0.0 } else { tops[heights.len() - 1] + heights[heights.len() - 1] - y }
 }
+
+/// What the height of an item counts from. `stretch` goes by its rows, which are `high`.
+fn Layout.area(mut l: Layout, doc: cyclops.dom.Document, node: u64, holder: Holder, high: f64) -> Holder { if doc.is_element(node) && stretches_down(l.look(doc, node)) { Holder { node: holder.node, known: high } } else { holder } }
 
 /// The width of a field that is as wide as its column.
 fn Layout.filled(mut l: Layout, doc: cyclops.dom.Document, node: u64, around: Look, room: f64) -> f64 { if l.fills(doc, node, around) { l.stretched(doc, node, room) } else { UNKNOWN } }
