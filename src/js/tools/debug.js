@@ -407,7 +407,8 @@ const keepSpaces = (box, n, i) => {
 };
 /** A block that shows nothing has no line for the caret. */
 const giveLine = (e) => { if (showsNothing(e)) { let n = e; while (n.firstElementChild !== null) n = n.firstElementChild; n.append(document.createElement("br")); } };
-const startIn = (n) => { while (host.kind(n) === 1 && n.firstChild !== null && !isBr(n.firstChild)) n = n.firstChild; return [n, 0]; };
+/** The first place for the caret in a block: not in a comment, a picture, or what cannot be edited. */
+const startIn = (n) => { for (; ;) { if (host.kind(n) === 3) return [n, 0]; let i = 0; while (n.childNodes[i] !== undefined && !/^[13]$/.test(host.kind(n.childNodes[i]))) i++; const c = n.childNodes[i]; if (c === undefined) return [n, 0]; if (host.kind(c) === 1 && (isBr(c) || c.getAttribute("contenteditable") === "false" || isHtml(c, "img", "input", "canvas", "video", "hr", "textarea", "select", "button", "iframe"))) return [n, i]; n = c; } };
 /** What stands in a line from `n` on, up to a block or behind a break. */
 const restOfLine = (n) => { const out = []; for (; n !== null && !isBlockIn(n); n = n.nextSibling) { out.push(n); if (isBr(n)) break; } return out; };
 /** Cuts what is around a place, and gives the child of `top` that the rest begins with. */

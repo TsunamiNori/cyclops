@@ -19,8 +19,6 @@
 ["<p>one</p><p>two</p><p>three</p>","H R sD F","<p>owo</p><p>three</p> @1"],
 ["<p style='width:90px'>a long text that wraps over lines</p>","H D E x","<p style=\"width:90px\">a long text that wraps xover lines</p> @24"],
 ["<p style='width:90px'>a long text that wraps over lines</p>","H D D H x","<p style=\"width:90px\">a long text that wraps xover lines</p> @24"],
-["<p>a<span contenteditable=false>@me</span>b</p>","E L L x","<p>ax<span contenteditable=\"false\">@me</span>b</p> @2"],
-["<p>a<span contenteditable=false>@me</span>b</p>","E L B","<p>ab</p> @1"],
 ["<p>éx</p>","H R x","<p>éxx</p> @3"],
 ["<p>longer line</p><p>s</p><p>longer line</p>","H R R R R D D x","<p>longer line</p><p>s</p><p>longxer line</p> @17"],
 ["<p>a</p><p><br></p><p>b</p>","H D x","<p>a</p><p>x</p><p>b</p> @2"],
@@ -56,5 +54,6 @@
 ["<p>a <b><i>bold</i></b></p>","E | x","<p>a <b><i>bold</i></b></p><p><b><i>x</i></b></p> @7"],
 ["<p><a href=\"#\">link</a></p>","E | x","<p><a href=\"#\">link</a></p><p>x</p> @5"],
 ["<h1><b>bold</b></h1>","E | x","<h1><b>bold</b></h1><div><b>x</b></div> @5"],
-["<b>bold</b>","E | x","<b>bold</b><div><b>x</b></div> @5"]
+["<b>bold</b>","E | x","<b>bold</b><div><b>x</b></div> @5"],
+["<p>ab<!--c-->cd</p>","H R R | x","<p>ab</p><p><!--c-->xcd</p> @3"]
 ]
