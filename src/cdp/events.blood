@@ -2,7 +2,7 @@
 namespace cyclops.cdp
 
 @derive(Copy, Eq)
-enum Topic { Page, Life, Runtime, Network, Dom, Log, Fetch }
+enum Topic { Page, Life, Runtime, Network, Dom, Log, Fetch, Chooser }
 
 /// Sends an event on one session.
 pub fn Browser.event(mut b: Browser, s: u64, method: str, params: str) {
@@ -16,7 +16,7 @@ fn Browser.emit(mut b: Browser, tab: u64, topic: Topic, method: str, params: str
     for s in 0..b.sessions.len() {
         let x: view Session = b.sessions[s]
         if x.tab != tab || x.kind != Kind.Page { continue }
-        let wants_it = match topic { .Page => x.has_page, .Life => x.has_life, .Runtime => x.has_runtime, .Network => x.has_network, .Dom => x.has_dom, .Log => x.has_log, .Fetch => x.has_fetch }
+        let wants_it = match topic { .Page => x.has_page, .Life => x.has_life, .Runtime => x.has_runtime, .Network => x.has_network, .Dom => x.has_dom, .Log => x.has_log, .Fetch => x.has_fetch, .Chooser => x.has_chooser }
         if wants_it { b.event(s, method, params) }
     }
 }
@@ -125,9 +125,9 @@ pub fn headers_json(headers: Vec<(str, str)>) -> str {
     out
 }
 
-pub fn request_json(url: str, method: str, headers: Vec<(str, str)>, body: Vec<u8>) -> str {
+pub fn request_json(url: str, method: str, headers: Vec<(str, str)>, body: Vec<u8>, has_body: bool) -> str {
     let hash = url.find("#") ?? url.len()
-    let post = if body.is_empty() { "" } else { ",\"hasPostData\":true,\"postData\":${q(std.text.from_utf8_lossy(body))},\"postDataEntries\":[{\"bytes\":\"${std.enc.base64_str(body, .Standard)}\"}]" }
+    let post = if !has_body { "" } else if body.is_empty() || body.len() > cyclops.page.MOST_TOLD { ",\"hasPostData\":true" } else { ",\"hasPostData\":true,\"postData\":${q(std.text.from_utf8_lossy(body))},\"postDataEntries\":[{\"bytes\":\"${std.enc.base64_str(body, .Standard)}\"}]" }
     "{\"url\":${q(url[0..hash].clone())},\"method\":${q(method)},\"headers\":${headers_json(headers)}${post},\"mixedContentType\":\"none\",\"initialPriority\":\"High\",\"referrerPolicy\":\"strict-origin-when-cross-origin\"}"
 }
 
@@ -192,7 +192,8 @@ priv fn Browser.report(mut b: Browser, tab: u64, move notice: cyclops.page.Notic
             let bytes = std.bytes.of_str(json)
             let c = std.json.Cursor.new(bytes)
             let params = try { std.text.from_utf8_lossy(c.field("params")?.raw()?) } catch { std.json.Bad { .. } => return }
-            b.emit(tab, .Dom, cyclops.page.text(c, "method"), params)
+            let method = cyclops.page.text(c, "method")
+            b.emit(tab, if method == "Page.fileChooserOpened" { .Chooser } else { .Dom }, method, params)
         },
         .Reply { ticket, text } => b.redeem(ticket, text),
         .Binding { name, payload, window } => {
@@ -207,10 +208,10 @@ priv fn Browser.report(mut b: Browser, tab: u64, move notice: cyclops.page.Notic
             b.emit(tab, .Page, "Page.javascriptDialogOpening", "{\"url\":${q(b.targets[i].tab.url)},\"frameId\":${frame},\"message\":${q(cyclops.page.text(c, "message"))},\"type\":${q(cyclops.page.text(c, "type"))},\"hasBrowserHandler\":false,\"defaultPrompt\":${q(cyclops.page.text(c, "defaultPrompt"))}}")
             b.emit(tab, .Page, "Page.javascriptDialogClosed", "{\"frameId\":${frame},\"result\":${cyclops.page.flag(c, "handled")},\"userInput\":\"\"}")
         },
-        .Sent { id, number, url, method, headers, body, kind, before } => {
+        .Sent { id, number, url, method, headers, body, has_body, kind, before } => {
             let redirect = match before { .Some(r) => ",\"redirectHasExtraInfo\":false,\"redirectResponse\":${response_json(r.url, r.status, r.reason, r.headers, false, r.protocol)}", .None => ",\"redirectHasExtraInfo\":false" }
             let initiator = if kind == "Document" { "other" } else { "script" }
-            b.emit(tab, .Network, "Network.requestWillBeSent", "{\"requestId\":${q(id)},\"loaderId\":\"LOADER${tab}.${number}\",\"documentURL\":${q(if kind == "Document" { url.clone() } else { b.targets[i].tab.url.clone() })},\"request\":${request_json(url, method, headers, body)},\"timestamp\":${now},\"wallTime\":${cyclops.net.wall_ms() / 1000.0},\"initiator\":{\"type\":\"${initiator}\"}${redirect},\"type\":${q(kind)},\"frameId\":${frame},\"hasUserGesture\":false}")
+            b.emit(tab, .Network, "Network.requestWillBeSent", "{\"requestId\":${q(id)},\"loaderId\":\"LOADER${tab}.${number}\",\"documentURL\":${q(if kind == "Document" { url.clone() } else { b.targets[i].tab.url.clone() })},\"request\":${request_json(url, method, headers, body, has_body)},\"timestamp\":${now},\"wallTime\":${cyclops.net.wall_ms() / 1000.0},\"initiator\":{\"type\":\"${initiator}\"}${redirect},\"type\":${q(kind)},\"frameId\":${frame},\"hasUserGesture\":false}")
         },
         .Got { id, number, url, status, reason, headers, kind, is_kept, protocol } => {
             if is_kept { b.emit(tab, .Network, "Network.requestServedFromCache", "{\"requestId\":${q(id)}}") }
@@ -229,14 +230,14 @@ priv fn Browser.report(mut b: Browser, tab: u64, move notice: cyclops.page.Notic
             for held in b.targets[i].tab.held {
                 if held.id != id { continue }
                 let r: view cyclops.net.Request = held.request
-                let json = "{\"requestId\":${q(id)},\"request\":${request_json(r.url.to_text(), r.method, r.headers, r.body)},\"frameId\":${frame},\"resourceType\":${q(held.kind)},\"networkId\":${q(id)}}"
+                let json = "{\"requestId\":${q(id)},\"request\":${request_json(r.url.to_text(), r.method, r.headers, r.body, !r.body.is_empty())},\"frameId\":${frame},\"resourceType\":${q(held.kind)},\"networkId\":${q(id)}}"
                 b.emit(tab, .Fetch, "Fetch.requestPaused", json)
                 break
             }
         },
         .Stranger { id, is_proxy, asker, realm, url, method, kind } => {
             let challenge = "{\"source\":${q(if is_proxy { "Proxy" } else { "Server" })},\"origin\":${q(asker)},\"scheme\":\"basic\",\"realm\":${q(realm)}}"
-            b.emit(tab, .Fetch, "Fetch.authRequired", "{\"requestId\":${q(id)},\"request\":${request_json(url, method, [], [])},\"frameId\":${frame},\"resourceType\":${q(kind)},\"authChallenge\":${challenge}}")
+            b.emit(tab, .Fetch, "Fetch.authRequired", "{\"requestId\":${q(id)},\"request\":${request_json(url, method, [], [], false)},\"frameId\":${frame},\"resourceType\":${q(kind)},\"authChallenge\":${challenge}}")
         },
         .Open { url, window, has_opener } => {
             b.emit(tab, .Page, "Page.windowOpen", "{\"url\":${q(url)},\"windowName\":\"\",\"windowFeatures\":[],\"userGesture\":true}")

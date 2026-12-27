@@ -1,0 +1,104 @@
+/// Cookies from a file, to go on with a session that began in another browser.
+///
+/// Two kinds of files are read: `cookies.txt` as curl and most extensions write it, and JSON, either a
+/// list of cookies or an object that has one as `cookies`, as Playwright and Puppeteer write it. No
+/// message repeats a name or a value: who can use such a cookie is signed in.
+namespace cyclops.net
+
+/// The cookies of a file, and how many entries were none.
+pub fn cookies_in(text: str) -> (Vec<Cookie>, u64) {
+    let start = text.trim_start()
+    if start.starts_with("[") || start.starts_with("{") { cookies_in_json(text) } else { cookies_in_lines(text) }
+}
+
+/// Seven fields with tabs between: domain, whether others below it get it, path, whether only https
+/// does, when it ends in seconds, name and value.
+priv fn cookies_in_lines(text: str) -> (Vec<Cookie>, u64) {
+    let out: Vec<Cookie> = []
+    let bad: u64 = 0
+    for raw in text.split("\n") {
+        let line = raw.trim_end().clone()
+        let http_only = line.starts_with("#HttpOnly_")
+        if http_only { line = line[10..line.len()].clone() }
+        if line.is_empty() || line.starts_with("#") { continue }
+        let f = line.split("\t")
+        if f.len() == 6 { f.push("") }
+        if f.len() != 7 {
+            bad += 1
+            continue
+        }
+        let end = (std.num.parse_f64(f[4]) ?? 0.0) * 1000.0
+        let made = cookie_of(f[5], f[6], f[0], f[2], f[1] != "TRUE", f[3] == "TRUE", http_only, "", end)
+        if made is .Some(c) { out.push(c) } else { bad += 1 }
+    }
+    (out, bad)
+}
+
+priv fn cookies_in_json(text: str) -> (Vec<Cookie>, u64) {
+    let out: Vec<Cookie> = []
+    let bad: u64 = 0
+    try {
+        let root = std.json.Cursor.new(text)
+        let list = root
+        if text.trim_start().starts_with("{") { list = root.field("cookies")? }
+        while list.next_elem()? is .Some(c) {
+            let domain = text_at(c, "domain")
+            // Extensions say `expirationDate`, clients of the protocol `expires`, and some `expiry`.
+            let end = real_at(c, "expires") ?? real_at(c, "expirationDate") ?? real_at(c, "expiry") ?? -1.0
+            let host_only = flag_at(c, "hostOnly") ?? !domain.starts_with(".")
+            let made = cookie_of(text_at(c, "name"), text_at(c, "value"), domain, text_at(c, "path"), host_only, flag_at(c, "secure") ?? false, flag_at(c, "httpOnly") ?? false, text_at(c, "sameSite"), end * 1000.0)
+            if made is .Some(one) { out.push(one) } else { bad += 1 }
+        }
+    } catch { std.json.Bad { .. } => bad += 1 }
+    (out, bad)
+}
+priv fn text_at(c: std.json.Cursor, key: str) -> str { try { c.str_or(key, "")? } catch { std.json.Bad { .. } => "" } }
+priv fn real_at(c: std.json.Cursor, key: str) -> Option<f64> { try { c.opt_f64(key)? } catch { std.json.Bad { .. } => .None } }
+priv fn flag_at(c: std.json.Cursor, key: str) -> Option<bool> { try { c.opt_bool(key)? } catch { std.json.Bad { .. } => .None } }
+
+/// None if no server could have set it like that.
+priv fn cookie_of(name: str, value: str, domain: str, path: str, host_only: bool, secure: bool, http_only: bool, same_site: str, end_ms: f64) -> Option<Cookie> {
+    let host = cyclops.html.lower(domain.trim())
+    if host.starts_with(".") { host = host[1..host.len()].clone() }
+    let is_clean = !has_control(name) && !has_control(value) && !has_control(path) && !name.contains(";") && !name.contains("=") && !value.contains(";")
+    if host.is_empty() || host.contains("/") || host.contains(" ") || has_control(host) || name.is_empty() || !is_clean { return .None }
+    // As in Chrome: such names promise something.
+    if name.starts_with("__Secure-") && !secure || name.starts_with("__Host-") && !(secure && host_only && (path.is_empty() || path == "/")) { return .None }
+    let same = match cyclops.html.lower(same_site) { "strict" => "Strict", "lax" => "Lax", "none" | "no_restriction" => "None", _ => "" }
+    // One that says "from anywhere" and goes by unsafe ways would never be sent.
+    if same == "None" && !secure { same = "" }
+    if host_only || !is_public(host) {
+        return .Some(Cookie { name: name.clone(), value: value.clone(), domain: host, host_only, path: if path.starts_with("/") { path.clone() } else { "/" }, secure, http_only, same_site: same, expires: if end_ms > 0.0 { .Some(end_ms) } else { .None } })
+    }
+    .None
+}
+priv fn has_control(text: str) -> bool {
+    let bytes: [u8] = text
+    for b in bytes { if b < 32 || b == 127 { return true } }
+    false
+}
+
+test "cookies.txt as curl writes it" {
+    let (list, bad) = cookies_in("# Netscape HTTP Cookie File\n\n.example.com\tTRUE\t/\tTRUE\t2000000000\tsid\tabc=1\n#HttpOnly_app.example.com\tFALSE\t/in\tFALSE\t0\ttoken\tx y\r\nnonsense\n.com\tTRUE\t/\tFALSE\t0\ta\tb\n")
+    assert(bad == 2)
+    assert(list.len() == 2)
+    assert(list[0].domain == "example.com" && !list[0].host_only && list[0].secure && !list[0].http_only && list[0].value == "abc=1")
+    assert(list[0].expires == .Some(2000000000000.0))
+    assert(list[1].domain == "app.example.com" && list[1].host_only && list[1].http_only && list[1].path == "/in" && list[1].expires.is_none())
+}
+
+test "JSON as clients and extensions write it" {
+    let (list, bad) = cookies_in("{\"cookies\":[{\"name\":\"a\",\"value\":\"1\",\"domain\":\".example.com\",\"path\":\"/\",\"expires\":-1,\"httpOnly\":true,\"secure\":true,\"sameSite\":\"None\"},{\"name\":\"\",\"value\":\"\",\"domain\":\"x.y\"}],\"origins\":[]}")
+    assert(bad == 1 && list.len() == 1)
+    assert(list[0].same_site == "None" && list[0].http_only && !list[0].host_only && list[0].expires.is_none())
+    let (more, none) = cookies_in("[{\"name\":\"__Host-b\",\"value\":\"2\",\"domain\":\"example.com\",\"hostOnly\":true,\"secure\":true,\"path\":\"/\",\"expirationDate\":2000000000.5,\"sameSite\":\"no_restriction\"}]")
+    assert(none == 0 && more.len() == 1)
+    assert(more[0].expires == .Some(2000000000500.0) && more[0].host_only)
+    let (_, broken) = cookies_in("[{\"name\":")
+    assert(broken == 1)
+}
+
+test "a cookie with a line break in it is none" {
+    let (list, bad) = cookies_in("[{\"name\":\"a\",\"value\":\"1\\r\\nX: y\",\"domain\":\"example.com\"},{\"name\":\"a;b\",\"value\":\"1\",\"domain\":\"example.com\"}]")
+    assert(list.is_empty() && bad == 2)
+}

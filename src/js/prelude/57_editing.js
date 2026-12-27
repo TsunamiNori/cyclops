@@ -376,7 +376,7 @@ const paste = (e, isPlainText = false) => {
 // Commands of scripts and of the debugger
 
 const selectAll = (e) => {
-  if (isField(e)) { host.span(e, 0, textOf(e).length); return true; } const box = boxOf(e) ?? host.ownerOf(e).body, s = selectionIn(e); if (box === null || s === null) return false; const stops = host.stopsIn(box); s.setBaseAndExtent(...stops.placeOf(0), ...stops.placeOf(stops.all.length)); return true;
+  if (isField(e)) { const n = textOf(e).length; if (e.type === "number") host.caret.set(e, [0, n, "none"]); else host.span(e, 0, n); return true; } const box = boxOf(e) ?? host.ownerOf(e).body, s = selectionIn(e); if (box === null || s === null) return false; const stops = host.stopsIn(box); s.setBaseAndExtent(...stops.placeOf(0), ...stops.placeOf(stops.all.length)); return true;
 };
 /** What has the focus, or what the selection is in. */
 const inUse = (doc) => { const e = host.focusedElement(); if (e !== null && isField(e) && host.ownerOf(e) === doc) return e; const n = host.selectionOf(doc)?.focusNode ?? null; return n === null ? null : boxOf(n); };

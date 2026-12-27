@@ -140,8 +140,11 @@ host.sealCargo = (d) => { CARGO.get(d).mayWrite = false; };
 host.readAs = (bytes, label, type) => { const name = label === undefined ? undefined : host.encodingName(String(label)); return host.readPart(bytes, name === undefined ? type : "", name ?? "")[0]; };
 defineProperty(FileList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
 host.fileList = (files) => { const l = host.create(FileList.prototype); files.forEach((f, i) => { l[i] = f; }); defineProperty(l, "length", { value: files.length }); return l; };
-/** Files a debugger puts into `<input type=file>`: [{ name, type, data: base64 }]. */
-host.setHook("files", (node, json) => { const files = JSON.parse(json).map((f) => new File([new Uint8Array(host.bytesOfBase64(f.data))], f.name, { type: f.type })); host.FILES.set(node, host.fileList(files)); host.fire(node, "input", { bubbles: true, composed: true }); host.fire(node, "change", { bubbles: true }); });
+/** Files a debugger puts into `<input type=file>`. They come one by one, each as { name, type } and a
+ *  buffer, and go in together. */
+const brought = [];
+host.setHook("file", (json, buffer) => { const { name, type } = JSON.parse(json), f = new File([], name, { type }); BLOB.get(f).bytes = new Uint8Array(buffer); brought.push(f); });
+host.setHook("files", (node) => { host.FILES.set(node, host.fileList(brought.splice(0))); host.fire(node, "input", { bubbles: true, composed: true }); host.fire(node, "change", { bubbles: true }); });
 class FileReader extends EventTarget {
   #state = 0; #result = null; #error = null; #run = 0; get readyState() { return this.#state; } get result() { return this.#result; } get error() { return this.#error; }
   #read(b, make) { if (!host.isBlob(b)) throw new TypeError("Failed to execute 'readAs' on 'FileReader': parameter 1 is not of type 'Blob'."); if (this.#state === 1) throw fault("InvalidStateError", "The object is already busy reading Blobs."); this.#state = 1; this.#result = null; const run = ++this.#run, n = b.size; host.setTimer(() => { if (run !== this.#run) return; const P = window.ProgressEvent; host.fire(this, "loadstart", { loaded: 0, total: n, lengthComputable: true }, P); this.#result = make(BLOB.get(b).bytes); this.#state = 2; host.fire(this, "progress", { loaded: n, total: n, lengthComputable: true }, P); host.fire(this, "load", { loaded: n, total: n, lengthComputable: true }, P); host.fire(this, "loadend", { loaded: n, total: n, lengthComputable: true }, P); }, 0, false); }

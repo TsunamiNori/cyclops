@@ -1,0 +1,66 @@
+/// Profiles that only somebody with the key can read.
+///
+/// With `CYCLOPS_PROFILE_KEY` set, all that a log of the profile says is sealed with AES-256-GCM, by a
+/// key that is the SHA-256 of that variable. What is added at once is one sealed entry:
+///
+/// ```text
+/// nonce 12 | sealed entries | tag 16      as the payload of an entry, see profile.blood
+/// ```
+///
+/// What the log is about goes into the tag, so the file of one site cannot stand in for that of
+/// another. It is not secret itself: which sites have kept something can be read, and how much. Who
+/// can write to the files can also put an older state of them back.
+namespace cyclops.net
+
+/// A nonce is eight bytes that are new with every start, and a count, so none comes twice.
+pub struct Sealer {
+    priv key: Vec<u8>
+    priv start: Vec<u8>
+}
+
+priv const TAG: u64 = 16
+/// Less than that could be guessed. `openssl rand -hex 32` gives 64.
+pub const LEAST_KEY: u64 = 32
+
+/// None if there is nothing to make nonces from.
+pub fn sealer_of(secret: str) -> Option<Sealer> needs { std.sys.Random } {
+    let made: Result<Vec<u8>, std.os.Errno> = try std.sys.Random.bytes(8)
+    let .Ok(start) = made else { return .None }
+    let bytes: [u8] = secret
+    .Some(Sealer { key: std.crypto.sha256(bytes).to_vec(), start })
+}
+
+/// `count` may be used once only.
+fn Sealer.seal(s: Sealer, about: Vec<u8>, plain: Vec<u8>, count: u64) -> Vec<u8> {
+    // Rather stop than use a nonce again.
+    assert(count < 0xffff_ffff)
+    let out = s.start.clone()
+    for i in 0..4u64 { out.push(((count >> (i * 8)) & 255).to_u8()) }
+    let sealed = cyclops.crypto.gcm_seal(s.key[..], out[..], about[..], plain[..], TAG)
+    // It is not a matter of the text: only a key of a wrong size cannot be used.
+    assert(sealed.is_some())
+    out.append_copy(sealed ?? [])
+    out
+}
+
+/// None if this was sealed with another key, or changed since.
+fn Sealer.open(s: Sealer, about: Vec<u8>, sealed: [u8]) -> Option<Vec<u8>> {
+    if sealed.len < 12 + TAG { return .None }
+    cyclops.crypto.gcm_open(s.key[..], sealed[0..12], about[..], sealed[12..sealed.len], TAG)
+}
+
+test "what was sealed opens with its key only, and only in its place" {
+    provide { std.sys.Host } {
+        let s = sealer_of("0123456789abcdef0123456789abcdef").get()?
+        let other = sealer_of("0123456789abcdef0123456789abcdeg").get()?
+        let one = s.seal([1], [7, 8, 9], 1)
+        let two = s.seal([1], [7, 8, 9], 2)
+        assert(one != two)
+        assert(s.open([1], one[..]) == .Some([7, 8, 9]))
+        assert(s.open([2], one[..]).is_none())
+        assert(other.open([1], one[..]).is_none())
+        one[14] = one[14] ^ 1
+        assert(s.open([1], one[..]).is_none())
+        assert(s.open([1], []).is_none())
+    }
+}

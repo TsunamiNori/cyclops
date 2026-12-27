@@ -176,6 +176,52 @@ pub fn type_of(path: str) -> str {
     }
 }
 
+/// What a file that goes to a site is, by its name. Empty if nobody knows, as in Chrome: a site that takes
+/// videos looks at this.
+pub fn file_type(name: str) -> str {
+    let small = cyclops.html.lower(name)
+    let dot = small.rfind(".") ?? return ""
+    match small[dot + 1..small.len()].clone() {
+        "htm" | "html" => "text/html",
+        "csv" => "text/csv",
+        "md" => "text/markdown",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "ico" => "image/x-icon",
+        "tif" | "tiff" => "image/tiff",
+        "mp4" => "video/mp4",
+        "m4v" => "video/x-m4v",
+        "mov" => "video/quicktime",
+        "webm" => "video/webm",
+        "mkv" => "video/x-matroska",
+        "avi" => "video/x-msvideo",
+        "mpg" | "mpeg" => "video/mpeg",
+        "ogv" => "video/ogg",
+        "3gp" => "video/3gpp",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/x-m4a",
+        "aac" => "audio/aac",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "flac" => "audio/flac",
+        "wav" => "audio/wav",
+        "pdf" => "application/pdf",
+        "zip" => "application/zip",
+        "gz" => "application/gzip",
+        "doc" => "application/msword",
+        "xls" => "application/vnd.ms-excel",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => {
+            let known = type_of(small)
+            if known == "text/html" { "" } else { known }
+        },
+    }
+}
+
 /// `%41` is `A`.
 pub fn unescape(text: str) -> Vec<u8> {
     let out: Vec<u8> = []

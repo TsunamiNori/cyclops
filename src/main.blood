@@ -11,13 +11,17 @@ cyclops fetch URL [--markdown | --text | --links | --html | --eval SCRIPT
                | --screenshot FILE [--full] | --pdf FILE [--pdf-options JSON]] [--console]
               [--wait MS] [--timeout MS] [--profile-dir DIR] [--block-private-networks]
               [--size WIDTHxHEIGHT[xSCALE]] [--max-memory MB] [--files DIR]...
-              [--proxy URL] [--no-proxy HOSTS] [--ca-file FILE] [--no-sandbox]
+              [--proxy URL] [--no-proxy HOSTS] [--ca-file FILE] [--cookies FILE] [--no-sandbox]
     load a page, run its scripts, print it
 cyclops serve [--port N] [--profile-dir DIR] [--block-private-networks] [--ca-file FILE]
-              [--proxy URL] [--no-proxy HOSTS] [--with-key] [--files DIR]... [--no-sandbox] [URL]
+              [--proxy URL] [--no-proxy HOSTS] [--with-key] [--files DIR]... [--cookies FILE]
+              [--no-sandbox] [URL]
     open a Chrome DevTools Protocol port on 127.0.0.1 (default 9222, 0 picks a free one)
 
---profile-dir keeps cookies, localStorage and IndexedDB in DIR for the next time.
+--profile-dir keeps cookies, localStorage and IndexedDB in DIR for the next time. If the variable
+    CYCLOPS_PROFILE_KEY holds a key of 32 letters or more, they are sealed there and open with it only.
+--cookies begins with the cookies in FILE, to go on with a session of another browser: a cookies.txt,
+    or JSON as Playwright writes it. Only you may be able to read the file.
 --block-private-networks lets pages reach the open internet only, not this machine or its neighbours.
 --proxy reaches the web through http://[NAME:PASSWORD@]HOST:PORT or socks5://HOST:PORT, except for this
     machine and the HOSTS of --no-proxy, divided by commas. Without it the variables HTTPS_PROXY,
@@ -30,7 +34,7 @@ cyclops serve [--port N] [--profile-dir DIR] [--block-private-networks] [--ca-fi
     or the name of a file with that. What `@page` says in the page goes first.
 --no-sandbox leaves out the sandbox, for systems where it gets in the way.
 cyclops mcp [--profile-dir DIR] [--block-private-networks] [--proxy URL] [--no-proxy HOSTS]
-            [--ca-file FILE] [--files DIR]... [--no-sandbox]
+            [--ca-file FILE] [--files DIR]... [--cookies FILE] [--no-sandbox]
     be a Model Context Protocol server on standard input and output, for an agent that opens, reads and
     works with pages. Pages cannot come from files unless --files names their folder.
 cyclops api [--port N] [--host ADDRESS] [--jobs N] [--max-memory MB] [--allow-private-networks]
@@ -82,7 +86,7 @@ fn option(args: Vec<str>, name: str) -> Option<str> {
 }
 
 /// What `fetch` and `serve` have in common, or none if the profile cannot be had.
-fn setup_of(args: Vec<str>) -> Option<cyclops.net.Setup> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+fn setup_of(args: Vec<str>) -> Option<cyclops.net.Setup> needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Random } {
     let is_walled = args.contains("--block-private-networks")
     let trusted: Vec<Vec<u8>> = []
     if option(args, "--ca-file") is .Some(path) {
@@ -94,11 +98,49 @@ fn setup_of(args: Vec<str>) -> Option<cyclops.net.Setup> needs { std.sys.Fs, std
         }
     }
     let .Some(route) = route_of(args) else { return .None }
-    let .Some(dir) = option(args, "--profile-dir") else { return .Some(cyclops.net.Setup { profile: cyclops.net.no_profile(), is_walled, trusted, route }) }
-    try { .Some(cyclops.net.Setup { profile: cyclops.net.open_profile(dir)?, is_walled, trusted, route }) } catch { std.sys.IoError { kind, .. } => {
+    let .Some(cookies) = cookies_of(args) else { return .None }
+    let .Some(dir) = option(args, "--profile-dir") else { return .Some(cyclops.net.Setup { profile: cyclops.net.no_profile(), is_walled, trusted, route, cookies }) }
+    let sealer: Option<cyclops.net.Sealer> = .None
+    let secret = std.os.env("CYCLOPS_PROFILE_KEY") ?? ""
+    if !secret.is_empty() {
+        if secret.len() < cyclops.net.LEAST_KEY {
+            std.sys.Stdio.eprintln("cyclops: CYCLOPS_PROFILE_KEY needs at least ${cyclops.net.LEAST_KEY} characters, such as those of `openssl rand -hex 32`")
+            return .None
+        }
+        sealer = cyclops.net.sealer_of(secret)
+        if sealer.is_none() {
+            std.sys.Stdio.eprintln("cyclops: there is nothing to seal the profile with")
+            return .None
+        }
+    }
+    try {
+        let profile = cyclops.net.open_profile(dir, sealer)?
+        if !profile.trouble.is_empty() {
+            std.sys.Stdio.eprintln("cyclops: the profile ${dir} ${profile.trouble}")
+            return .None
+        }
+        .Some(cyclops.net.Setup { profile, is_walled, trusted, route, cookies })
+    } catch { std.sys.IoError { kind, .. } => {
         std.sys.Stdio.eprintln(if kind is .WouldBlock { "cyclops: another browser uses the profile ${dir}" } else { "cyclops: cannot use the profile ${dir}: ${kind.message()}" })
         .None
     } }
+}
+
+/// The cookies of `--cookies`. None if the file cannot be used.
+priv fn cookies_of(args: Vec<str>) -> Option<Vec<cyclops.net.Cookie>> needs { std.sys.Fs, std.sys.Stdio } {
+    let .Some(path) = option(args, "--cookies") else { return .Some([]) }
+    let about: Result<std.sys.Stat, std.sys.IoError> = try std.sys.Fs.stat(path)
+    if about is .Ok(s) && s.mode & 0o077 != 0 {
+        std.sys.Stdio.eprintln("cyclops: others on this machine can read ${path}, and with it sign in as you. `chmod 600` it first")
+        return .None
+    }
+    let (cookies, bad) = cyclops.net.cookies_in(read(path))
+    if cookies.is_empty() {
+        std.sys.Stdio.eprintln("cyclops: there are no cookies in ${path}. It has to be a cookies.txt or JSON")
+        return .None
+    }
+    if bad > 0 { std.sys.Stdio.eprintln("cyclops: ${bad} of ${cookies.len() + bad} entries in ${path} are no cookies") }
+    .Some(cookies)
 }
 
 /// The proxy of the command line, or of the environment as `curl` and most programs read it. One stands
@@ -254,7 +296,7 @@ priv fn serve(args: Vec<str>) -> u8
         return 2
     }
     let first = "about:blank"
-    for i in 1..args.len() { if !args[i].starts_with("--") && !(args[i - 1] is "--port" | "--profile-dir" | "--ca-file" | "--files" | "--proxy" | "--no-proxy") { first = args[i].clone() } }
+    for i in 1..args.len() { if !args[i].starts_with("--") && !(args[i - 1] is "--port" | "--profile-dir" | "--cookies" | "--ca-file" | "--files" | "--proxy" | "--no-proxy") { first = args[i].clone() } }
     let .Some(found) = setup_of(args) else { return 1 }
     let setup = found
     if !fence_in(args, mut setup) { return 1 }

@@ -2208,7 +2208,7 @@ class HTMLInputElement extends HTMLElement {
   get files() { return this.type === "file" ? FILES.get(this) ?? FILES.set(this, host.fileList([])) : null; } set files(v) { if (this.type === "file" && v) FILES.set(this, v); }
   get valueAsNumber() { return numberOf(this.type, this.value) ?? NaN; } set valueAsNumber(v) { this.value = /^(number|range)$/.test(this.type) ? String(v) : new Date(v).toISOString().slice(0, 10); } get valueAsDate() { const n = /^(date|month|week|time)$/.test(this.type) ? numberOf(this.type, this.value) : null; return n === null ? null : new Date(n); } set valueAsDate(v) { this.value = v === null ? "" : v.toISOString().slice(0, 10); }
   get width() { return integer(attr(this, "width")) ?? 0; } set width(v) { setAttr(this, "width", String(v)); } get height() { return integer(attr(this, "height")) ?? 0; } set height(v) { setAttr(this, "height", String(v)); } get list() { const id = attr(this, "list"); return id === null ? null : host.byId(host.rootOf(this), id); }
-  stepUp(n = 1) { call(stepBy, this, n, 1); } stepDown(n = 1) { call(stepBy, this, n, -1); } showPicker() {}
+  stepUp(n = 1) { call(stepBy, this, n, 1); } stepDown(n = 1) { call(stepBy, this, n, -1); } showPicker() { if (this.type === "file" && !isDisabled(this)) host.onFilesWanted?.(this); }
 }
 const check = (e, v) => { if (v && e.type === "radio") for (const r of groupOf(e)) if (r !== e) CHECKED.set(r, false); CHECKED.set(e, v); };
 const TEXTUAL = /^(text|search|tel|url|password)$/;
@@ -2343,6 +2343,7 @@ host.settle = (target, event, before, proceed) => {
   if (n === "label") { const c = e.control; if (c !== null && c !== target && !host.holds(c, target) && !isDisabled(c)) { focusOn(c); c.click(); } }
   else if (n === "summary") { const p = parentElement(e); if (isHtml(p, "details") && elementsIn(p).find((x) => isHtml(x, "summary")) === e) p.open = !p.open; }
   else if (n === "a" || n === "area") host.followLink(e, event);
+  else if (isHtml(e, "input") && e.type === "file") host.onFilesWanted?.(e);
   else { const form = isHtml(e, "button") && has(e, "commandfor") ? null : formOf(e), type = e.type; if (form !== null && (type === "submit" || type === "image")) trySubmit(form, e); else if (form !== null && type === "reset") form.reset(); else host.obey(e); }
 };
 /** Enter in a text field presses the first submit button. */
@@ -4829,7 +4830,7 @@ const paste = (e, isPlainText = false) => {
 // Commands of scripts and of the debugger
 
 const selectAll = (e) => {
-  if (isField(e)) { host.span(e, 0, textOf(e).length); return true; } const box = boxOf(e) ?? host.ownerOf(e).body, s = selectionIn(e); if (box === null || s === null) return false; const stops = host.stopsIn(box); s.setBaseAndExtent(...stops.placeOf(0), ...stops.placeOf(stops.all.length)); return true;
+  if (isField(e)) { const n = textOf(e).length; if (e.type === "number") host.caret.set(e, [0, n, "none"]); else host.span(e, 0, n); return true; } const box = boxOf(e) ?? host.ownerOf(e).body, s = selectionIn(e); if (box === null || s === null) return false; const stops = host.stopsIn(box); s.setBaseAndExtent(...stops.placeOf(0), ...stops.placeOf(stops.all.length)); return true;
 };
 /** What has the focus, or what the selection is in. */
 const inUse = (doc) => { const e = host.focusedElement(); if (e !== null && isField(e) && host.ownerOf(e) === doc) return e; const n = host.selectionOf(doc)?.focusNode ?? null; return n === null ? null : boxOf(n); };
@@ -5731,8 +5732,11 @@ host.sealCargo = (d) => { CARGO.get(d).mayWrite = false; };
 host.readAs = (bytes, label, type) => { const name = label === undefined ? undefined : host.encodingName(String(label)); return host.readPart(bytes, name === undefined ? type : "", name ?? "")[0]; };
 defineProperty(FileList.prototype, Symbol.iterator, { value: Array.prototype.values, writable: true, configurable: true });
 host.fileList = (files) => { const l = host.create(FileList.prototype); files.forEach((f, i) => { l[i] = f; }); defineProperty(l, "length", { value: files.length }); return l; };
-/** Files a debugger puts into `<input type=file>`: [{ name, type, data: base64 }]. */
-host.setHook("files", (node, json) => { const files = JSON.parse(json).map((f) => new File([new Uint8Array(host.bytesOfBase64(f.data))], f.name, { type: f.type })); host.FILES.set(node, host.fileList(files)); host.fire(node, "input", { bubbles: true, composed: true }); host.fire(node, "change", { bubbles: true }); });
+/** Files a debugger puts into `<input type=file>`. They come one by one, each as { name, type } and a
+ *  buffer, and go in together. */
+const brought = [];
+host.setHook("file", (json, buffer) => { const { name, type } = JSON.parse(json), f = new File([], name, { type }); BLOB.get(f).bytes = new Uint8Array(buffer); brought.push(f); });
+host.setHook("files", (node) => { host.FILES.set(node, host.fileList(brought.splice(0))); host.fire(node, "input", { bubbles: true, composed: true }); host.fire(node, "change", { bubbles: true }); });
 class FileReader extends EventTarget {
   #state = 0; #result = null; #error = null; #run = 0; get readyState() { return this.#state; } get result() { return this.#result; } get error() { return this.#error; }
   #read(b, make) { if (!host.isBlob(b)) throw new TypeError("Failed to execute 'readAs' on 'FileReader': parameter 1 is not of type 'Blob'."); if (this.#state === 1) throw fault("InvalidStateError", "The object is already busy reading Blobs."); this.#state = 1; this.#result = null; const run = ++this.#run, n = b.size; host.setTimer(() => { if (run !== this.#run) return; const P = window.ProgressEvent; host.fire(this, "loadstart", { loaded: 0, total: n, lengthComputable: true }, P); this.#result = make(BLOB.get(b).bytes); this.#state = 2; host.fire(this, "progress", { loaded: n, total: n, lengthComputable: true }, P); host.fire(this, "load", { loaded: n, total: n, lengthComputable: true }, P); host.fire(this, "loadend", { loaded: n, total: n, lengthComputable: true }, P); }, 0, false); }
@@ -9221,6 +9225,8 @@ host.onFrame = (f, what) => {
   if (what === "here" && (firsts.length > 0 || bound.size > 0)) host.worldIn(f.document);
 };
 host.setHook("debug", (json) => { Object.assign(setup, JSON.parse(json)); host.showFrames(); });
+/** A page asks for files. Nobody sits here to choose them, but a client may have some. */
+host.onFilesWanted = (e) => { const d = host.ownerOf(e); ask("event", { method: "Page.fileChooserOpened", params: { frameId: frameName(d === document ? undefined : host.shownAround(d)), mode: e.multiple ? "selectMultiple" : "selectSingle", backendNodeId: idOf(e) } }); };
 /** Finds the file input a debugger names, so that Blood can hand files to it. */
 host.setHook("fileInput", (json) => { try { const n = nodeOf(JSON.parse(json)); return isHtml(n, "input") && n.type === "file" ? n : null; } catch { return null; } });
 host.onUncaught = (error) => { ask("exception", failure(error, { preview: true })); };

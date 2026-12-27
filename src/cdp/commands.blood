@@ -351,8 +351,9 @@ priv fn Browser.run_page(mut b: Browser, s: u64, i: u64, id: i64, method: str, p
             b.targets[i].tab.vm.run_hook("dialogAnswer", [.Bool(cyclops.page.flag(params, "accept")), text])
         },
         "Page.setDocumentContent" => b.targets[i].tab.run("document.open(); document.write(${q(cyclops.page.text(params, "html"))}); document.close()", ""),
+        "Page.setInterceptFileChooserDialog" => b.sessions[s].has_chooser = cyclops.page.flag(params, "enabled"),
         // Nothing of this exists here, so there is nothing to change.
-        "Page.bringToFront" | "Page.setBypassCSP" | "Page.setInterceptFileChooserDialog" | "Page.setWebLifecycleState" | "Page.setAdBlockingEnabled" | "Page.setFontFamilies" => {},
+        "Page.bringToFront" | "Page.setBypassCSP" | "Page.setWebLifecycleState" | "Page.setAdBlockingEnabled" | "Page.setFontFamilies" => {},
         "Page.startScreencast" | "Page.captureSnapshot" => fail Refused { code: SERVER, message: "Cyclops does not have this yet. `Page.captureScreenshot` works." },
         _ => return .Unknown,
     }
@@ -443,19 +444,23 @@ priv fn Browser.run_rest(mut b: Browser, s: u64, i: u64, id: i64, method: str, p
             let json = b.targets[i].tab.vm.str_(json_of(params))
             let found: Result<cyclops.js.Value, cyclops.js.Throw> = try b.targets[i].tab.vm.call_hook("fileInput", [json])
             let node = match found { .Ok(.Node(n)) => cyclops.js.Value.Node(n), _ => fail Refused { code: SERVER, message: "Node is not a file input element" } }
-            let parts: Vec<str> = []
+            // All of them first: if one cannot be read, none goes in.
+            let read: Vec<(str, Vec<u8>)> = []
             for path in cyclops.page.strings(params, "files") {
-                let read = cyclops.page.read_file(path)
-                let bytes = match move read {
+                let got = cyclops.page.read_file(path)
+                let bytes = match move got {
                     .Ok(all) => all,
                     .Err(e) => fail Refused { code: SERVER, message: if e.kind is .Denied { "The sandbox does not let us read ${path}, see --files" } else { "Cannot read ${path}" } },
                 }
                 let slash = path.rfind("/") ?? path.len()
-                let name = if slash < path.len() { path[slash + 1..path.len()].clone() } else { path.clone() }
-                parts.push("{\"name\":${q(name)},\"type\":${q(cyclops.page.type_of(name))},\"data\":\"${std.enc.base64_str(bytes, .Standard)}\"}")
+                read.push((if slash < path.len() { path[slash + 1..path.len()].clone() } else { path.clone() }, bytes))
             }
-            let files = b.targets[i].tab.vm.str_("[${std.text.join(parts, ",")}]")
-            b.targets[i].tab.vm.run_hook("files", [node, files])
+            for (name, bytes) in move read {
+                let about = b.targets[i].tab.vm.str_("{\"name\":${q(name)},\"type\":${q(cyclops.page.file_type(name))}}")
+                let buffer = b.targets[i].tab.vm.new_buffer(bytes)
+                b.targets[i].tab.vm.run_hook("file", [about, .Object(buffer)])
+            }
+            b.targets[i].tab.vm.run_hook("files", [node])
         },
         "Profiler.start" => {
             for k in b.with_workers(i) {
@@ -524,7 +529,12 @@ priv fn Browser.run_network(mut b: Browser, s: u64, i: u64, method: str, params:
             b.targets[i].tab.is_offline = is_offline
             return .Yes("{\"ruleIds\":[]}")
         },
-        "Network.getResponseBody" | "Network.getRequestPostData" => {
+        "Network.getRequestPostData" => {
+            let .Some(bytes) = b.shared.drawer.find(cyclops.page.sent_name(need(params, "requestId")?)) else { fail Refused { code: SERVER, message: "No post data available for the request" } }
+            if std.bytes.is_valid_utf8(bytes) { return .Yes("{\"postData\":${q(std.text.from_utf8_lossy(bytes))},\"base64Encoded\":false}") }
+            return .Yes("{\"postData\":\"${std.enc.base64_str(bytes, .Standard)}\",\"base64Encoded\":true}")
+        },
+        "Network.getResponseBody" => {
             let name = need(params, "requestId")?
             return .Yes(b.body_json(name)?)
         },

@@ -37,6 +37,8 @@ pub struct Session {
     pub tab: u64 = 0
     pub parent: str = ""
     pub has_page: bool = false
+    /// It answers when a page asks for files.
+    pub has_chooser: bool = false
     pub has_life: bool = false
     pub has_runtime: bool = false
     pub has_network: bool = false

@@ -304,7 +304,7 @@ class HTMLInputElement extends HTMLElement {
   get files() { return this.type === "file" ? FILES.get(this) ?? FILES.set(this, host.fileList([])) : null; } set files(v) { if (this.type === "file" && v) FILES.set(this, v); }
   get valueAsNumber() { return numberOf(this.type, this.value) ?? NaN; } set valueAsNumber(v) { this.value = /^(number|range)$/.test(this.type) ? String(v) : new Date(v).toISOString().slice(0, 10); } get valueAsDate() { const n = /^(date|month|week|time)$/.test(this.type) ? numberOf(this.type, this.value) : null; return n === null ? null : new Date(n); } set valueAsDate(v) { this.value = v === null ? "" : v.toISOString().slice(0, 10); }
   get width() { return integer(attr(this, "width")) ?? 0; } set width(v) { setAttr(this, "width", String(v)); } get height() { return integer(attr(this, "height")) ?? 0; } set height(v) { setAttr(this, "height", String(v)); } get list() { const id = attr(this, "list"); return id === null ? null : host.byId(host.rootOf(this), id); }
-  stepUp(n = 1) { call(stepBy, this, n, 1); } stepDown(n = 1) { call(stepBy, this, n, -1); } showPicker() {}
+  stepUp(n = 1) { call(stepBy, this, n, 1); } stepDown(n = 1) { call(stepBy, this, n, -1); } showPicker() { if (this.type === "file" && !isDisabled(this)) host.onFilesWanted?.(this); }
 }
 const check = (e, v) => { if (v && e.type === "radio") for (const r of groupOf(e)) if (r !== e) CHECKED.set(r, false); CHECKED.set(e, v); };
 const TEXTUAL = /^(text|search|tel|url|password)$/;
@@ -439,6 +439,7 @@ host.settle = (target, event, before, proceed) => {
   if (n === "label") { const c = e.control; if (c !== null && c !== target && !host.holds(c, target) && !isDisabled(c)) { focusOn(c); c.click(); } }
   else if (n === "summary") { const p = parentElement(e); if (isHtml(p, "details") && elementsIn(p).find((x) => isHtml(x, "summary")) === e) p.open = !p.open; }
   else if (n === "a" || n === "area") host.followLink(e, event);
+  else if (isHtml(e, "input") && e.type === "file") host.onFilesWanted?.(e);
   else { const form = isHtml(e, "button") && has(e, "commandfor") ? null : formOf(e), type = e.type; if (form !== null && (type === "submit" || type === "image")) trySubmit(form, e); else if (form !== null && type === "reset") form.reset(); else host.obey(e); }
 };
 /** Enter in a text field presses the first submit button. */

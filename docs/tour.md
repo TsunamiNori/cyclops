@@ -187,6 +187,10 @@ Much of a browser is easier to write in JavaScript than in Blood: events, `fetch
 
 The prelude is 600 KB, and running it takes 18 ms. So the build runs it once, V8 writes the whole page down as a snapshot, and the program carries that (`src/v8/image.c`, `src/js/image.blood`). A new page is a copy and is there after 2 ms. It works only if the prelude never looks at the page while it starts, and what differs from page to page comes later through a hook. The text of the prelude stays in the program, and all pages read it there (`cyv8_share`), or each would keep 600 KB of its own. `tools/dev.sh build` leaves this step out: then the first page runs the prelude, and the second one makes the snapshot.
 
+Editors on the web hardly use what the browser does by itself. They listen for `beforeinput`, take the change as a wish and make it in their own way, or let the browser change the page and then read what it did. So what counts is the order of the events, the ranges they name, and where the caret is after each. `57_editing.js` does the keys, `execCommand`, lists, styles, pasting and undo for fields and for `contenteditable` alike. Undo records what really changed in the tree, whoever changed it, and plays it backwards.
+
+Try: `node tools/writing.mjs`, whose answers come from Chrome. Then let `beforeinput` come after the change and see which editors of `tools/editors.mjs` lose a letter.
+
 ## 9. A page
 
 `src/page/tab.blood`, `src/load.blood`
@@ -248,7 +252,7 @@ Try: `node tools/mcp.mjs`, then set `AHEAD_MS` to 0 and see which cases notice.
 
 ## 13. What stays
 
-`src/net/profile.blood`, `src/js/prelude/66_indexeddb.js`, `67_caches.js`, `59_packing.js`
+`src/net/profile.blood`, `sealed.blood`, `session.blood`, `src/js/prelude/66_indexeddb.js`, `67_caches.js`, `59_packing.js`
 
 Cookies, `localStorage` and databases outlive a page, and with `--profile-dir` the browser. They are kept as logs: a file only ever gets longer, by one entry for each thing that happened. To know what there is now, play the log from its start. A program that is killed while it writes leaves half an entry at the end. The next one sees that the checksum is wrong and cuts it off. Nothing else needs repair. When a log says much more than there is, it is written anew into a second file, which then takes the place of the first.
 
@@ -260,4 +264,6 @@ A database lives in the memory of the pages that use it. When a transaction comm
 | Read all | 58 ms | 87 ms |
 | Open again after a reload | lost | 109 ms |
 
-Try: `node tools/profiles.mjs`, then let `whole` in `profile.blood` ignore the checksum and see what the killed browser leaves.
+With a key each entry is sealed before it goes into the log. AES-GCM breaks down if the same nonce is used twice with one key, so a nonce is eight random bytes from the start of the browser and a count. What the log is about goes into the tag. Without that, somebody could rename the log of one site to that of another, and it would open.
+
+Try: `node tools/signin.mjs`, then leave `about` out of `Sealer.seal` and `Sealer.open` and see which case notices. Or `node tools/profiles.mjs`, then let `whole` in `profile.blood` ignore the checksum and see what the killed browser leaves.

@@ -849,7 +849,8 @@ priv fn Network.move_tunnel(mut n: Network, i: u64, fd: std.os.Fd, mut talk: Tun
 priv fn Network.sent_some(mut n: Network, i: u64, count: u64) {
     n.conns[i].sent += count
     if n.conns[i].sent >= n.conns[i].out.len() {
-        n.conns[i].out.clear()
+        // The connection may stay open for long, and what went out may have been a video.
+        if n.conns[i].out.len() > 1_000_000 { n.conns[i].out = std.bytes.Bytes.new() } else { n.conns[i].out.clear() }
         n.conns[i].sent = 0
     }
 }

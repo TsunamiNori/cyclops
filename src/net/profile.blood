@@ -13,6 +13,8 @@
 /// entry    length u32 | checksum u32 | tag u64 | payload      (little endian)
 /// ```
 ///
+/// With a key the entries behind the first are sealed, see `sealed.blood`.
+///
 /// What tag and payload mean is up to the kind of log. Databases are written and read by the page,
 /// see `js/prelude/66_indexeddb.js`; here they are bytes.
 namespace cyclops.net
@@ -49,6 +51,10 @@ pub struct Profile {
     saved: u64
     /// Why something could not be saved, for the one who started the browser. Told once.
     pub trouble: str
+    /// Seals what goes into files, if there is a key.
+    priv sealer: Option<Sealer>
+    /// How many entries were sealed since the start.
+    priv sealed: u64 = 0
 }
 
 priv const HEAD: u64 = 16
@@ -60,13 +66,16 @@ priv const MOST_IN_MEMORY: u64 = 268_435_456
 priv const PRIVATE: u32 = 384
 priv const PRIVATE_DIR: u32 = 448
 
-pub fn no_profile() -> Profile { Profile { dir: "", cache: "", files: "", logs: [], next: 1, saved: 0, trouble: "" } }
+pub fn no_profile() -> Profile { Profile { dir: "", cache: "", files: "", logs: [], next: 1, saved: 0, trouble: "", sealer: .None } }
 
 /// Opens the profile in `dir`, and makes the directory if there is none. Fails with `WouldBlock` if
-/// another browser has it.
-pub fn open_profile(dir: str) -> Profile needs { std.sys.Fs } fails { std.sys.IoError } {
+/// another browser has it. With a key, what lies there in plain form is sealed. If the key is not the
+/// right one, or missing, `trouble` says so, and the profile is of no use.
+pub fn open_profile(dir: str, move sealer: Option<Sealer>) -> Profile needs { std.sys.Fs } fails { std.sys.IoError } {
     let p = no_profile()
     p.dir = dir.clone()
+    p.sealer = sealer
+    let plain: Vec<u64> = []
     if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, PRIVATE_DIR)? }
     let lock = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("${dir}/lock"), .ReadWriteCreate, PRIVATE)?
     let held: Result<(), std.sys.IoError> = try std.sys.Fs.lock(lock, .ExclusiveNonBlocking)
@@ -81,9 +90,24 @@ pub fn open_profile(dir: str) -> Profile needs { std.sys.Fs } fails { std.sys.Io
         p.next = std.num.max(p.next, file + 1)
         let start = first_part("${dir}/${entry.name}")?
         let about = if whole(start, 0) is .Some(end) { words(start, HEAD, end) } else { [] }
-        if about.len() != 3 { continue }
+        if about.len() == 4 {
+            let is_ours = if p.sealer is .Some(s) { s.open(payload_of([about[0].clone(), about[1].clone(), about[2].clone()]), (std.enc.base64_decode_vec(std.bytes.of_str(about[3]), .Standard) ?? [])[..]).is_some() } else { false }
+            if !is_ours {
+                p.trouble = if p.sealer.is_none() { "is sealed. CYCLOPS_PROFILE_KEY has to hold its key" } else { "was sealed with another key than that in CYCLOPS_PROFILE_KEY" }
+                return p
+            }
+        } else if about.len() == 3 { plain.push(p.logs.len()) } else { continue }
         p.logs.push(Log { context: 0, kind: about[0].clone(), origin: about[1].clone(), name: about[2].clone(), file, bytes: [], size: std.sys.Fs.stat("${dir}/${entry.name}")?.len, from: 0, count: 0, is_broken: false })
     }
+    if p.sealer.is_some() { for i in plain {
+        let bytes = p.whole_file(i)
+        if bytes.is_empty() {
+            // Sealing it now would leave nothing of it.
+            p.trouble = "cannot be sealed: a file of it cannot be read"
+            return p
+        }
+        p.renew(i, bytes[p.logs[i].from..bytes.len()].to_vec())
+    } }
     p
 }
 
@@ -179,7 +203,37 @@ pub fn Profile.find(p: Profile, context: u64, kind: str, origin: str, name: str)
 pub fn Profile.read(mut p: Profile, i: u64) -> Vec<u8> needs { std.sys.Fs } {
     if p.logs[i].file == 0 { return p.logs[i].bytes.clone() }
     let bytes = p.whole_file(i)
-    if bytes.is_empty() { bytes } else { bytes[p.logs[i].from..bytes.len()].to_vec() }
+    if bytes.is_empty() { return bytes }
+    let from = p.logs[i].from
+    let .Some(s) = p.sealer else { return bytes[from..bytes.len()].to_vec() }
+    let about = about_of(p.logs[i])
+    let out: Vec<u8> = []
+    let at = from
+    while at < bytes.len() {
+        let end = at + HEAD + get_u32(bytes, at)
+        let .Some(plain) = s.open(about, bytes[at + HEAD..end]) else { break }
+        out.append_copy(plain)
+        at = end
+    }
+    out
+}
+
+priv fn about_of(l: Log) -> Vec<u8> { payload_of([l.kind.clone(), l.origin.clone(), l.name.clone()]) }
+
+/// A number that no other entry has had since the start.
+priv fn Profile.nonce(mut p: Profile) -> u64 {
+    p.sealed += 1
+    p.sealed
+}
+
+/// Entries as they go into the file of a log.
+priv fn Profile.closed(mut p: Profile, i: u64, entries: Vec<u8>) -> Vec<u8> {
+    let about = about_of(p.logs[i])
+    if entries.is_empty() || p.sealer.is_none() { return entries.clone() }
+    let sealed: Vec<u8> = []
+    let nonce = p.nonce()
+    if p.sealer is .Some(s) { sealed = s.seal(about, entries, nonce) }
+    entry(0, sealed)
 }
 
 /// The file of a log. If it is damaged, it ends before the damage from now on.
@@ -212,9 +266,13 @@ pub fn Profile.add(mut p: Profile, context: u64, kind: str, origin: str, name: s
     let i = p.find(context, kind, origin, name) ?? p.begin(context, kind, origin, name)
     p.logs[i].count += 1
     if p.logs[i].is_broken { return i }
-    p.logs[i].size += entries.len()
-    if p.logs[i].file == 0 { p.logs[i].bytes.append_copy(entries) } else {
-        let done: Result<(), std.sys.IoError> = try write_file(p.path(p.logs[i].file), .Append, entries)
+    if p.logs[i].file == 0 {
+        p.logs[i].size += entries.len()
+        p.logs[i].bytes.append_copy(entries)
+    } else {
+        let closed = p.closed(i, entries)
+        p.logs[i].size += closed.len()
+        let done: Result<(), std.sys.IoError> = try write_file(p.path(p.logs[i].file), .Append, closed)
         if done is .Err(e) { p.complain(i, e) }
     }
     i
@@ -239,9 +297,14 @@ pub fn Profile.renew(mut p: Profile, i: u64, entries: Vec<u8>) needs { std.sys.F
         p.logs[i].bytes = entries.clone()
         return
     }
-    let all = entry(0, payload_of([p.logs[i].kind.clone(), p.logs[i].origin.clone(), p.logs[i].name.clone()]))
+    let about = about_of(p.logs[i])
+    let names: Vec<str> = [p.logs[i].kind.clone(), p.logs[i].origin.clone(), p.logs[i].name.clone()]
+    // By that the next start can tell whether it has the right key.
+    let nonce = p.nonce()
+    if p.sealer is .Some(s) { names.push(std.enc.base64_str(s.seal(about, [], nonce), .Standard)) }
+    let all = entry(0, payload_of(names))
     p.logs[i].from = all.len()
-    all.append_copy(entries)
+    all.append_copy(p.closed(i, entries))
     p.logs[i].size = all.len()
     let done: Result<(), std.sys.IoError> = try swap_file(p.path(p.logs[i].file), all)
     match done {
@@ -277,7 +340,7 @@ pub fn Profile.database(mut p: Profile, context: u64, origin: str, name: str) ->
 /// one is as well read.
 pub fn Profile.database_file(mut p: Profile, context: u64, origin: str, name: str) -> Option<(str, u64, u64)> needs { std.sys.Fs } {
     let i = p.find(context, "database", origin, name)?
-    if p.logs[i].file == 0 || p.logs[i].size < WORTH_A_MAP { return .None }
+    if p.logs[i].file == 0 || p.logs[i].size < WORTH_A_MAP || p.sealer.is_some() { return .None }
     if p.logs[i].from == 0 { let _ = p.whole_file(i) }
     if p.logs[i].is_broken || p.logs[i].from == 0 { return .None }
     .Some((p.path(p.logs[i].file), p.logs[i].from, p.logs[i].size))

@@ -1,0 +1,43 @@
+# What blood-scanner points at and is meant to be there. docs/security.md says more about each.
+#   blood-scanner scan . --baseline packaging/accepted-findings.toml
+[[suppress]]
+rule = "UNSAFE_CODE"
+path = "src/main.blood"
+reason = "Calls into V8 and the sandbox of the system need it. It is given once, in main; the rest of the browser sees cyclops.js.Engine only"
+owner = "jimnguyendev"
+expires = "2027-06-30"
+
+[[suppress]]
+rule = "FFI_SELF"
+path = "package.blood"
+reason = "V8 is C++. src/v8 is the C between it and Blood, and has the calls to the system that Blood's library lacks"
+owner = "jimnguyendev"
+expires = "2027-06-30"
+
+[[suppress]]
+rule = "PROCESS_EXEC"
+path = "src/api.blood"
+reason = "cyclops api starts itself once for each picture, without a shell, with arguments that were checked before"
+owner = "jimnguyendev"
+expires = "2027-06-30"
+
+[[suppress]]
+rule = "UNAUDITED_CRYPTO_DEP"
+path = "package.blood"
+reason = "TLS comes from Blood's own packages, there is no other. README and docs/security.md say that nobody has audited it"
+owner = "jimnguyendev"
+expires = "2027-06-30"
+
+[[suppress]]
+rule = "UNAUDITED_CRYPTO_USE"
+path = "src/crypto/gcm.blood"
+reason = "AES-GCM of the standard library, and our own only for sizes it does not take. tools/webcrypto.mjs compares both with Node. docs/security.md says that nobody has audited it"
+owner = "jimnguyendev"
+expires = "2027-06-30"
+
+[[suppress]]
+rule = "UNAUDITED_CRYPTO_USE"
+path = "src/js/native_crypto.blood"
+reason = "What pages ask for with crypto.subtle, which every browser has"
+owner = "jimnguyendev"
+expires = "2027-06-30"

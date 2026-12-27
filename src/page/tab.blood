@@ -218,7 +218,7 @@ pub enum Notice {
     /// The page wants to be a part of the one around it, see `Browser.come_near`.
     ComeNear { url: str, key: u64 }
     FrameSeen { what: str, window: u64, parent: u64, name: str, url: str }
-    Sent { id: str, number: u64, url: str, method: str, headers: Vec<(str, str)>, body: Vec<u8>, kind: str, before: Option<Before> }
+    Sent { id: str, number: u64, url: str, method: str, headers: Vec<(str, str)>, body: Vec<u8>, has_body: bool, kind: str, before: Option<Before> }
     Got { id: str, number: u64, url: str, status: u64, reason: str, headers: Vec<(str, str)>, kind: str, is_kept: bool, protocol: str }
     Chunk { id: str, size: u64 }
     Done { id: str, size: u64 }
@@ -1025,6 +1025,11 @@ priv fn Tab.dress(tab: Tab, mut headers: Vec<(str, str)>) {
     }
 }
 
+/// A longer body of a request, such as a video, is only told to be there. Who wants it can ask for it.
+pub const MOST_TOLD: u64 = 1_000_000
+/// Under which name the drawer has what went along with a request.
+pub fn sent_name(name: str) -> str { "sent ${name}" }
+
 /// Sends a request, unless somebody has something against it.
 fn Tab.send(mut tab: Tab, mut shared: Shared, move request: cyclops.net.Request, kind: str)
     needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Fs, cyclops.js.Engine } {
@@ -1034,7 +1039,9 @@ fn Tab.send(mut tab: Tab, mut shared: Shared, move request: cyclops.net.Request,
     let name = tab.name_of(request.id)
     if tab.is_watched {
         tab.kinds.push((request.id, kind.clone()))
-        tab.notices.push(.Sent { id: name.clone(), number: request.id / KEYS, url: url.clone(), method: request.method.clone(), headers: tab.sent_headers(request), body: request.body.clone(), kind: kind.clone(), before: .None })
+        let has_body = !request.body.is_empty()
+        if has_body { shared.drawer.end(shared.net.files, sent_name(name), "", request.body) }
+        tab.notices.push(.Sent { id: name.clone(), number: request.id / KEYS, url: url.clone(), method: request.method.clone(), headers: tab.sent_headers(request), body: if request.body.len() > MOST_TOLD { [] } else { request.body.clone() }, has_body, kind: kind.clone(), before: .None })
     }
     for pattern in tab.blocked { if matches(pattern, url) { return tab.refuse(request.id, kind, "net::ERR_BLOCKED_BY_CLIENT") } }
     if tab.is_offline { return tab.refuse(request.id, kind, "net::ERR_INTERNET_DISCONNECTED") }
@@ -1180,7 +1187,7 @@ pub fn Tab.take(mut tab: Tab, mut shared: Shared, move event: cyclops.net.Event)
                     tab.arrival = .Some(move x)
                 }
             }
-            tab.tell(.Sent { id: name, number: key / KEYS, url: to.to_text(), method, headers: [], body: [], kind: kind.clone(), before: .Some(Before { status, reason, headers, url, protocol }) })
+            tab.tell(.Sent { id: name, number: key / KEYS, url: to.to_text(), method, headers: [], body: [], has_body: false, kind: kind.clone(), before: .Some(Before { status, reason, headers, url, protocol }) })
         },
         .Head { status, reason, headers, url, is_redirected, is_kept, is_opaque, protocol } => {
             tab.tell(.Got { id: name, number: key / KEYS, url: url.clone(), status, reason: reason.clone(), headers: headers.clone(), kind: kind.clone(), is_kept, protocol })

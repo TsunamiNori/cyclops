@@ -142,6 +142,8 @@ Navigation, clicks, typing, locators, frames, `evaluate`, `exposeFunction`, requ
 | Option of `serve` | |
 | --- | --- |
 | `--profile-dir ./me` | Keeps cookies, `localStorage`, IndexedDB and `caches` in `./me`, even if the browser is killed. Works with `fetch` too |
+| `CYCLOPS_PROFILE_KEY=...` | A variable, not an option: seals what is in the profile with this key. [What that means](docs/security.md#logins-on-the-disk) |
+| `--cookies session.json` | Goes on with a session of another browser: a `cookies.txt`, or JSON as Playwright writes it |
 | `--block-private-networks` | Pages reach the open internet only. For agents that open addresses from strangers |
 | `--with-key` | Only who knows the address of the port can connect |
 | `--files ./uploads` | Files for pages come only from `./uploads` |
@@ -172,6 +174,7 @@ A few milliseconds are noise. [Blood Browser](https://github.com/context-dot-dev
 
 - **JavaScript and WebAssembly:** [V8](https://v8.dev/) 15.8. 99.3% of the [test262](https://github.com/tc39/test262) tests that were run pass (40,368 of 40,660; 7,335 were skipped, and `tools/test262.mjs` says why).
 - **Pages:** DOM, events, forms, shadow DOM (also the kind written in HTML), custom elements, workers, `fetch`, streams, WebSocket, cookies, storage, IndexedDB, `caches`, and iframes with a world of their own.
+- **Forms and editors:** signing in, choosing and sending pictures and videos, and writing in Draft.js, Lexical, ProseMirror, Slate and Quill, with undo, bold, lists, pasting and mentions, as in Chrome.
 - **HTML:** 1,875 of 1,973 trees of the [tests that browsers share](https://github.com/web-platform-tests/wpt) come out right.
 - **CSS:** selectors, the cascade, variables, `calc()`, counters, blocks, text, flexbox, grid, tables, and positioned boxes, also those that stick.
 - **Screenshots:** PNG and JPEG, of the window, the whole page, an element or a clip. Pages of plain shapes differ from Chrome's in less than 0.1% of the pixels. Real sites look alike but not the same.
@@ -188,6 +191,7 @@ A few milliseconds are noise. [Blood Browser](https://github.com/context-dot-dev
 - In screenshots, AVIF images and the text in SVG files. In a PDF, named pages, `:left` and `:right`, and letters as shapes: a sheet is a picture with text to select and search over it.
 - `Temporal`, and WebAssembly that waits for a promise (JSPI).
 - Text needs the usual fonts on the machine. On Linux install `fonts-liberation`, `fonts-dejavu` and, for emoji, `fonts-noto-color-emoji`; without any, bars stand where the text is.
+- "Sign in with Google": its script answers 403 to a browser whose `User-Agent` it does not know, and ours says `Cyclops`.
 - Sites behind a bot check, such as Cloudflare's. You get the check instead of the page. Cyclops does not hide that it is automated, and will not.
 - Some large sites come out only in part.
 

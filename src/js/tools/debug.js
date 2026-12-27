@@ -472,6 +472,8 @@ host.onFrame = (f, what) => {
   if (what === "here" && (firsts.length > 0 || bound.size > 0)) host.worldIn(f.document);
 };
 host.setHook("debug", (json) => { Object.assign(setup, JSON.parse(json)); host.showFrames(); });
+/** A page asks for files. Nobody sits here to choose them, but a client may have some. */
+host.onFilesWanted = (e) => { const d = host.ownerOf(e); ask("event", { method: "Page.fileChooserOpened", params: { frameId: frameName(d === document ? undefined : host.shownAround(d)), mode: e.multiple ? "selectMultiple" : "selectSingle", backendNodeId: idOf(e) } }); };
 /** Finds the file input a debugger names, so that Blood can hand files to it. */
 host.setHook("fileInput", (json) => { try { const n = nodeOf(JSON.parse(json)); return isHtml(n, "input") && n.type === "file" ? n : null; } catch { return null; } });
 host.onUncaught = (error) => { ask("exception", failure(error, { preview: true })); };
