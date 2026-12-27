@@ -7152,7 +7152,7 @@ const orientation = host.create(ScreenOrientation.prototype); own({ screen: host
 class VisualViewport extends EventTarget { constructor() { throw new TypeError("Illegal constructor"); } get width() { return view.width; } get height() { return view.height; } get scale() { return 1; } get offsetLeft() { return 0; } get offsetTop() { return 0; } get pageLeft() { return host.scroll.x; } get pageTop() { return host.scroll.y; } } host.handlers(VisualViewport.prototype, ["onresize", "onscroll"]); platform(VisualViewport); own({ visualViewport: host.create(VisualViewport.prototype) });
 for (const n of ["locationbar", "menubar", "personalbar", "scrollbars", "statusbar", "toolbar"]) own({ [n]: { visible: true } });
 
-// What the browser says about itself. It does not pretend to be another one unless told to.
+// What the browser says about itself: its own name, in the form that sites know from Chrome.
 
 const USUAL = { userAgent: "", platform: "Linux x86_64", languages: ["en-US", "en"], cores: 4 };
 const agent = host.agent = { ...USUAL };

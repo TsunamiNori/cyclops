@@ -4,7 +4,9 @@ namespace cyclops
 pub const VERSION: str = "0.9.0"
 /// Clients read a Chrome version out of the protocol's answers; this is the one whose events we follow.
 pub const CHROME_VERSION: str = "140.0.0.0"
-pub const USER_AGENT: str = "Mozilla/5.0 (compatible; Cyclops/${VERSION})"
+/// Sites look here for the form of a browser they know, and Google's sign-in script answers 403 without it.
+/// Our own name stays at the end, as other browsers made of the same parts do it.
+pub const USER_AGENT: str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROME_VERSION} Safari/537.36 Cyclops/${VERSION}"
 
 priv const USAGE: str = """
 cyclops fetch URL [--markdown | --text | --links | --html | --eval SCRIPT

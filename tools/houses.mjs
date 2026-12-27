@@ -180,7 +180,7 @@ const cases = {
   },
   async "an empty page says who the browser is, or who a client wants it to be"(b, c) {
     const p = await c.page("about:blank"), who = () => p.run("navigator.userAgent + ' on ' + navigator.platform"), usual = await who();
-    check(usual.startsWith("Mozilla/5.0 (compatible; Cyclops/"), usual);
+    check(/^Mozilla\/5\.0 \(X11; .* Cyclops\/[\d.]+ on /.test(usual), usual);
     await p.send("Emulation.setUserAgentOverride", { userAgent: "Mine/1", platform: "Moon" }); same(await who(), "Mine/1 on Moon", "after the wish");
     await p.send("Emulation.setUserAgentOverride", { userAgent: "" }); same(await who(), usual, "after taking it back");
   },

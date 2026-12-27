@@ -191,8 +191,8 @@ A few milliseconds are noise. [Blood Browser](https://github.com/context-dot-dev
 - In screenshots, AVIF images and the text in SVG files. In a PDF, named pages, `:left` and `:right`, and letters as shapes: a sheet is a picture with text to select and search over it.
 - `Temporal`, and WebAssembly that waits for a promise (JSPI).
 - Text needs the usual fonts on the machine. On Linux install `fonts-liberation`, `fonts-dejavu` and, for emoji, `fonts-noto-color-emoji`; without any, bars stand where the text is.
-- "Sign in with Google": its script answers 403 to a browser whose `User-Agent` it does not know, and ours says `Cyclops`.
-- Sites behind a bot check, such as Cloudflare's. You get the check instead of the page. Cyclops does not hide that it is automated, and will not.
+- "Sign in with Google" has not been tried to the end. Its script loads.
+- Sites behind a bot check, such as Cloudflare's. You get the check instead of the page. Cyclops names itself in its `User-Agent` and does not hide that it is automated, and will not.
 - Some large sites come out only in part.
 
 [docs/roadmap.md](docs/roadmap.md) says what comes next. A page that comes out wrong for you moves up: [send its address](https://github.com/jimnguyendev/cyclops/issues/new).
