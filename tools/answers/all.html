@@ -1,0 +1,20 @@
+<!doctype html><meta charset=utf-8>
+<style>
+body{margin:10px;font:20px Arial;color:rgb(1,2,3)}
+section{color:rgb(200,0,0);font-size:30px;text-align:center;border:3px solid;padding:4px;--v:7px;direction:rtl}
+.a,.b,.c,.d,.e,.f,.g,.h,.i{color:blue;padding:9px;margin:5px;border:2px solid green;background:yellow;display:inline-block;font-weight:bold;direction:ltr;--own:1;width:77px}
+.a{all:initial}.b{all:unset}.c{all:inherit}.d{all:revert}
+.e{all:unset;color:rgb(9,9,9);padding:3px}
+.f{color:rgb(8,8,8)!important;all:initial}
+.g{all:unset!important}.g{color:rgb(7,7,7)}
+button.h{all:unset}
+.i{all:initial;all:revert-layer}
+.j{all:unset}.j::before{all:unset;content:"xy"}
+.k{all:var(--nothing, unset)}
+.n{color:blue!important;padding:3px!important}.q{color:red;all:4px;transition:color 1s;all:unset}
+</style>
+<section><div class=a>a</div><div class=b>b</div><div class=c>c</div><div class=d>d</div><div class=e>e</div><div class=f>f</div><div class=g>g</div><button class=h>h</button><div class=i>i</div><div class=j>j</div><h1 class=k>k</h1><div class=l style="color:red;all:unset;padding:1px">l</div><table class=d bgcolor=red width=50%><tr><td>m</table><table style="background:blue;all:revert-layer" bgcolor=red><tr><td>o</table><p class=n style="all:unset!important;color:red">p</p><p style="all:revert">n</p><p class=q>q</p></section>
+<script>
+const P=["color","font-size","font-weight","font-family","display","padding-left","margin-top","border-left-width","border-left-style","background-color","text-align","direction","width","--own","--v","cursor","box-sizing","list-style-type"];
+function answer(){return [...document.querySelectorAll("section *")].filter(e=>e.localName!=="tbody").map(e=>{const s=getComputedStyle(e),b=e.getBoundingClientRect();return [e.className||e.localName,Object.fromEntries(P.map(p=>[p,s.getPropertyValue(p)])),[b.width,b.height]]}).concat([[CSS.supports("all","unset"),CSS.supports("all","4px"),(()=>{const d=document.createElement("i");d.style.all="unset";return [d.style.cssText,d.style.all,d.style.length]})()]])}
+</script>

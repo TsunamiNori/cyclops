@@ -2471,6 +2471,7 @@ const LENGTHS = new Set(["width", "height", "min-width", "min-height", "max-widt
 const accept = (name, value) => {
   if (WIDE.test(value)) return value.toLowerCase();
   if (/\bvar\(/i.test(value)) return value;
+  if (name === "all") return null;
   // Arithmetic that comes to nothing, as `round()` does, is no value.
   if (WORKED.test(value) && lengthOf(value, 100, 16) === null) return null;
   if (name === "color" || name.endsWith("-color") || name === "fill" || name === "stroke") { if (/^(currentcolor|auto|none|url\(.*\))$/i.test(value)) return value.toLowerCase(); const c = colorOf(value); return c === null ? null : COLORS[value.toLowerCase()] !== undefined || value.toLowerCase() === "transparent" ? value.toLowerCase() : c; }
@@ -2916,6 +2917,8 @@ const inset = (e, side, v, position) => {
   const b = host.boxAt(e), margin = lengthOf(computedValue(e, "margin-" + side, ""), cb.width, size) ?? 0;
   return show((side === "left" ? b[0] - cb.x : side === "top" ? b[1] - cb.y : side === "right" ? cb.x + cb.width - b[0] - b[2] : cb.y + cb.height - b[1] - b[3]) - margin);
 };
+/** Whether an element has a width and a height even among letters. */
+const isWhole = (e) => host.space(e) !== 0 ? host.name(e) === "svg" : /^(img|input|select|textarea|button|canvas|iframe|embed|object|video|audio|meter|progress)$/.test(host.name(e));
 const computedValue = (e, name, pseudo) => {
   if (!host.isConnected(e)) return "";
   if (name.startsWith("--")) return custom(e, name);
@@ -2925,7 +2928,7 @@ const computedValue = (e, name, pseudo) => {
   const size = () => fontSize(e), show = (n) => +n.toFixed(4) + "px";
   if (name === "font-size") return show(size());
   if (name === "display") return host.displayOf(e);
-  if (name === "width" || name === "height") { const v = specified(e, name); if (!host.hasBox(e) || specified(e, "display") === "inline") return v === "auto" || v.endsWith("%") ? v : show(lengthOf(v, null, size()) ?? 0); return show(host.contentSize(e)[name]); }
+  if (name === "width" || name === "height") { const v = specified(e, name); if (!host.hasBox(e) || specified(e, "display") === "inline" && !isWhole(e)) return v === "auto" || v.endsWith("%") ? v : show(lengthOf(v, null, size()) ?? 0); return show(host.contentSize(e)[name]); }
   let v = specified(e, name);
   if (OPPOSITE[name] !== undefined) { const position = specified(e, "position").replace("-webkit-", ""); if (position !== "static") return inset(e, name, v, position); }
   if (NUMBERS[name] !== undefined && MATH.test(v)) { let n = lengthOf(v, null, size()); if (n !== null) { if (name === "z-index" || name === "order") n = Math.round(n); else if (name === "rotate") n = n * 180 / Math.PI; return +n.toFixed(5) + NUMBERS[name]; } }

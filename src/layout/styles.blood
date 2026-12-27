@@ -52,7 +52,8 @@ struct Declaration { name: u32, value: u32, important: bool }
 enum Block { Unknown, Asked, Here(Vec<Declaration>) }
 
 /// What applies to all elements with the same rules and the same `style`.
-struct Merged { rules: Vec<u32>, own: u32, values: Map<u32, u32>, moves: bool }
+/// `all` is what `all` says, for every property that `values` lacks.
+struct Merged { rules: Vec<u32>, own: u32, values: Map<u32, u32>, moves: bool, all: u32 }
 
 /// What is known about one element. It holds as long as nothing near the element changed.
 struct Known {
@@ -580,8 +581,8 @@ fn Styles.merge(mut s: Styles, rules: Vec<u32>, own: u32) -> u32 {
     if !is_complete { return NONE }
     let values: Map<u32, u32> = Map.new()
     let important: std.Set<u32> = std.Set.new()
-    for rule in rules { if s.blocks[rule.to_u64()] is .Here(block) { apply(block, mut values, mut important) } }
-    if own != NONE { if s.own_blocks[own.to_u64()] is .Here(block) { apply(block, mut values, mut important) } }
+    for rule in rules { if s.blocks[rule.to_u64()] is .Here(block) { apply(block, s.words, mut values, mut important) } }
+    if own != NONE { if s.own_blocks[own.to_u64()] is .Here(block) { apply(block, s.words, mut values, mut important) } }
     // Animations go before everything but what is important.
     let frames = s.end_frames(values)
     for rule in frames {
@@ -590,10 +591,11 @@ fn Styles.merge(mut s: Styles, rules: Vec<u32>, own: u32) -> u32 {
         s.want_rule(rule)
     }
     if !is_complete { return NONE }
-    for rule in frames { if s.blocks[rule.to_u64()] is .Here(block) { apply(block, mut values, mut important) } }
+    for rule in frames { if s.blocks[rule.to_u64()] is .Here(block) { apply(block, s.words, mut values, mut important) } }
     let id = s.merged.len().to_u32()
     let moves = s.table_moves(values)
-    s.merged.push(Merged { rules: rules.clone(), own, values, moves })
+    let all = values.lookup(P_ALL) ?? NONE
+    s.merged.push(Merged { rules: rules.clone(), own, values, moves, all })
     s.merged_ids.insert(hash, id)
     id
 }
@@ -604,9 +606,15 @@ fn Styles.want_rule(mut s: Styles, rule: u32) {
     s.needs.push(.Rule(rule))
 }
 
-fn apply(block: Vec<Declaration>, mut values: Map<u32, u32>, mut important: std.Set<u32>) {
+/// Whether `all` leaves this property as it is.
+fn is_apart(name: u32, words: Words) -> bool { name is P_DIRECTION | P_UNICODE_BIDI || words.texts[name.to_u64()].starts_with("--") }
+
+fn apply(block: Vec<Declaration>, words: Words, mut values: Map<u32, u32>, mut important: std.Set<u32>) {
     for d in block {
-        if d.important { important.insert(d.name) } else if important.len() > 0 && important.contains(d.name) { continue }
+        if d.important { important.insert(d.name) } else if important.len() > 0 && (important.contains(d.name) || important.contains(P_ALL) && !is_apart(d.name, words)) { continue }
+        if d.name == P_ALL {
+            for name in values.keys() { if !is_apart(name, words) && (d.important || !important.contains(name)) { let _ = values.remove(name) } }
+        }
         // The shorthand resets what came before in parts.
         if d.name == P_ANIMATION { for part in ANIMATION_PARTS { let _ = values.remove(part) } }
         if d.name == V_MASK { for part in MASK_PARTS { let _ = values.remove(part) } }
@@ -621,7 +629,21 @@ fn mix(hash: u64, n: u32) -> u64 { (hash ^ n.to_u64()) * 1099511628211 }
 fn Styles.declared(mut s: Styles, doc: cyclops.dom.Document, node: u64, name: u32) -> u32 {
     let merged = s.merged_of(doc, node)
     if merged == NONE { return NONE }
-    s.merged[merged.to_u64()].values.lookup(name) ?? NONE
+    s.merged_value(merged, name)
+}
+
+/// What a table of `merged` says about a property. `all` speaks for those that it does not name.
+fn Styles.merged_value(s: Styles, table: u32, name: u32) -> u32 {
+    if s.merged[table.to_u64()].values.lookup(name) is .Some(v) { return v }
+    let all = s.merged[table.to_u64()].all
+    if all == NONE || is_apart(name, s.words) { NONE } else { all }
+}
+
+/// The same for a table that is not finished.
+fn Styles.table_value(s: Styles, values: Map<u32, u32>, name: u32) -> u32 {
+    if values.lookup(name) is .Some(v) { return v }
+    let all = values.lookup(P_ALL) ?? NONE
+    if all == NONE || is_apart(name, s.words) { NONE } else { all }
 }
 
 /// The same for `::before` and its like, which are asked for one at a time.
@@ -633,7 +655,7 @@ fn Styles.declared_pseudo(mut s: Styles, doc: cyclops.dom.Document, node: u64, p
     s.matching(doc, node, index, inner, pseudo, true, mut hits)
     let merged = s.merge(s.in_order(doc, node, hits), NONE)
     if merged == NONE { return NONE }
-    s.merged[merged.to_u64()].values.lookup(name) ?? NONE
+    s.merged_value(merged, name)
 }
 
 /// To be called after `fonts` has changed: everything is measured again.

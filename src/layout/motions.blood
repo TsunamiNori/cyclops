@@ -35,8 +35,7 @@ pub struct Moving { pub node: u64, pub is_new: bool, pub text: str, pub before: 
 /// Whether a table of declarations has a time or an animation in it.
 fn Styles.table_moves(mut s: Styles, values: Map<u32, u32>) -> bool {
     for (name, still) in [("transition-duration", "0s"), ("transition-delay", "0s"), ("animation-name", "none")] {
-        let id = s.words.id(name)
-        let v = values.lookup(id) ?? continue
+        let v = values.lookup(s.words.id(name)) ?? continue
         let text = s.words.text(v)
         if text != still && text != "initial" { return true }
     }
@@ -143,7 +142,7 @@ fn Styles.motion_text(mut s: Styles, doc: cyclops.dom.Document, node: u64, merge
         for i in 0..wanted.len() { if wanted[i] == "all" || means(wanted[i], name) { found = .Some(i) } }
         let .Some(i) = found else { continue }
         // Of all properties, those that the element says something about, and two that come from above.
-        if wanted[i] == "all" && !(name is "color" | "visibility") && (merged == NONE || s.merged[merged.to_u64()].values.lookup(id) is .None) { continue }
+        if wanted[i] == "all" && !(name is "color" | "visibility") && (merged == NONE || s.merged_value(merged, id) == NONE) { continue }
         let v = s.specified(doc, node, id)
         out.push("${name}\u{1}${s.words.text(v)}\u{1}${times[i].0}\u{1}${times[i].1}\u{2}")
     }
@@ -156,7 +155,8 @@ fn Styles.table_text(mut s: Styles, table: u32) -> str {
     for k in 0..s.motions.names.len() {
         let id = s.motions.names[k]
         let name = s.words.text(id)
-        let value = if s.merged[table.to_u64()].values.lookup(id) is .Some(v) { s.words.text(v) } else if is_inherited(name) { continue } else { initial(name) }
+        let v = s.merged_value(table, id)
+        let value = if v != NONE { s.words.text(v) } else if is_inherited(name) { continue } else { initial(name) }
         if value.contains("var(") || value is "inherit" | "unset" | "revert" | "revert-layer" { continue }
         out.push("${name}\u{1}${if value == "initial" { initial(name) } else { value }}\u{2}")
     }

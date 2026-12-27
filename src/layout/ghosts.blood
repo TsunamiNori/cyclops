@@ -20,7 +20,8 @@ fn Layout.raise_ghosts(mut l: Layout, mut doc: cyclops.dom.Document, node: u64) 
         let table = l.styles.ghost_table(node, is_after)
         // Its rules are not here yet.
         if table == NONE { continue }
-        let value = l.styles.merged[table.to_u64()].values.lookup(P_CONTENT) ?? NONE
+        let value = l.styles.merged_value(table, P_CONTENT)
+        if value == V_REVERT || value == V_REVERT_LAYER { value = NONE }
         if value != NONE && l.styles.words.has_var[value.to_u64()] { value = l.styles.without_vars(doc, node, P_CONTENT, value) }
         let text = if value != NONE { l.styles.words.text(value) } else if is_quote { if is_after { "close-quote" } else { "open-quote" } } else { "none" }
         if text.contains("counter") {

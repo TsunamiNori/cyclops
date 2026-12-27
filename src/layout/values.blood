@@ -24,8 +24,10 @@ fn initial(name: str) -> str {
         "user-select" | "will-change" | "clip" | "table-layout" | "touch-action" | "scroll-behavior" | "appearance" | "isolation" | "justify-self" | "aspect-ratio" => "auto",
         "grid-row-start" | "grid-row-end" | "grid-column-start" | "grid-column-end" | "grid-auto-rows" | "grid-auto-columns" => "auto",
         "direction" => "ltr",
+        "unicode-bidi" => "normal",
         "list-style-type" => "disc",
         "background-color" => "rgba(0, 0, 0, 0)",
+        "display" => "inline",
         "position" => "static",
         "opacity" | "flex-shrink" | "zoom" => "1",
         "flex-grow" | "order" => "0",
@@ -72,8 +74,9 @@ fn Styles.specified(mut s: Styles, doc: cyclops.dom.Document, node: u64, name: u
     while true {
         let v = s.declared(doc, at, name)
         if v != NONE && s.words.has_var[v.to_u64()] { v = s.without_vars(doc, at, name, v) }
-        if v == NONE { v = s.hint(doc, at, name) }
-        if v == V_REVERT || v == V_REVERT_LAYER || v == NONE {
+        // What attributes say counts as said by the page, below its layers.
+        if v == NONE || v == V_REVERT_LAYER { v = s.hint(doc, at, name) }
+        if v == NONE || v == V_REVERT {
             v = built_in(doc, at, name)
             if v != NONE && name is P_COLOR | P_BACKGROUND_COLOR | P_BORDER_TOP_COLOR | P_BORDER_RIGHT_COLOR | P_BORDER_BOTTOM_COLOR | P_BORDER_LEFT_COLOR && s.is_dark(doc, at) { v = s.in_the_dark(v) }
         }
@@ -368,8 +371,8 @@ fn Styles.font_size(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> f64 
         let v = s.declared(doc, at, P_FONT_SIZE)
         if v != NONE && s.words.has_var[v.to_u64()] { v = s.without_vars(doc, at, P_FONT_SIZE, v) }
         if v != NONE && s.words.has_shares[v.to_u64()] { v = s.without_shares(doc, at, v) }
-        if v == NONE { v = s.hint(doc, at, P_FONT_SIZE) }
-        if v == V_REVERT || v == V_REVERT_LAYER { v = NONE }
+        if v == NONE || v == V_REVERT_LAYER { v = s.hint(doc, at, P_FONT_SIZE) }
+        if v == V_REVERT { v = NONE }
         let own = built_in(doc, at, P_FONT_SIZE)
         if own == V_13PX {
             // `code` is 13/16 of what it would be, as long as nobody names another font for it, or a

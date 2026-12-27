@@ -68,7 +68,8 @@ fn Styles.motions(mut s: Styles, values: Map<u32, u32>) -> Vec<Motion> {
 }
 
 fn Styles.said(mut s: Styles, values: Map<u32, u32>, name: str) -> str {
-    match values.lookup(s.words.id(name)) { .Some(v) => s.words.text(v), .None => "" }
+    let v = s.table_value(values, s.words.id(name))
+    if v == NONE { "" } else { s.words.text(v) }
 }
 
 fn count_of(text: str) -> Option<f64> { if text == "infinite" { .Some(std.f64.INFINITY) } else { .Some(std.num.parse_f64(text) ?? return .None) } }
