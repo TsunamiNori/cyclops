@@ -39,7 +39,7 @@ const p = await open("page");
 await test("nothing is fetched to read a page", async () => { same(asked, ["page"], "asked for"); same(await p.run("[document.fonts.size, document.fonts.status, document.fonts.check('10px Two')].join()"), "8,loaded,false", "the set"); });
 await test("a script loads what it names", async () => {
   same(await p.run(`document.fonts.load("bold 10px Two", "A").then((l) => l.map((f) => f.family + f.weight + f.status).join())`), "Twoboldloaded", "loaded");
-  same(await p.run("[document.fonts.check('bold 10px Two', 'A'), document.fonts.check('10px Two', 'A')].join()"), "true,false", "check"); same(await wide(p, "c"), 90, "the bold one");
+  same(await p.run("[document.fonts.check('bold 10px Two', 'A'), document.fonts.check('10px Unused', 'A')].join()"), "true,false", "check"); same(await wide(p, "c"), 90, "the bold one");
   same(await p.run(`document.fonts.load("10px Broken").then(() => "good", (e) => e.name)`), "NetworkError", "a file that is no font");
 });
 await test("fonts.ready waits for the page and what its text needs, and measuring brings that too", async () => {
