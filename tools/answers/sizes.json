@@ -48,5 +48,11 @@
 ["width:90px;aspect-ratio:3",10,0,102,32],
 ["width:90px;aspect-ratio:3;box-sizing:border-box",10,0,90,30],
 ["aspect-ratio:3",10,0,380,124.65625],
+["position:absolute;width:stretch;height:stretch;margin:2px 3px",6,7,397,201],
+["position:absolute;width:stretch;height:stretch;right:10px;bottom:9px",10,0,376,201],
+["position:absolute;width:stretch;height:stretch;left:500px;top:300px",510,300,12,2],
+["position:absolute;left:300px;right:200px",310,5,12,25],
+["aspect-ratio:1/1;height:2px;width:auto;float:left",10,0,65.359375,4],
+["aspect-ratio:1/1;height:2px;min-width:0;float:left",10,0,14,4],
 [true,true,true,true,true,false]
 ]

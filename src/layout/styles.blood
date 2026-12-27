@@ -76,6 +76,9 @@ pub struct Styles {
     /// Goes up when an index changes.
     generation: u64
     blocks: Vec<Block>
+    /// The layer of every rule, and whether anything says `revert-layer`, for which that counts.
+    layers: Vec<u32>
+    reverts_layers: bool
     /// `@keyframes`, by name.
     frames: Map<u32, Frames>
     own_ids: Map<str, u32>
@@ -127,7 +130,7 @@ pub struct Styles {
 
 pub fn Styles.new() -> Styles {
     Styles {
-        words: Words.new(), indexes: [], roots: Map.new(), generation: 1, blocks: [], frames: Map.new(), own_ids: Map.new(), own_texts: [], own_blocks: [], merged: [], merged_ids: Map.new()
+        words: Words.new(), indexes: [], roots: Map.new(), generation: 1, blocks: [], layers: [], reverts_layers: false, frames: Map.new(), own_ids: Map.new(), own_texts: [], own_blocks: [], merged: [], merged_ids: Map.new()
         known: [], ghosts: Map.new(), has_broken: false, needs: [], slots: [], looks: [], supplies: 1, turns: 1, trails: [], fonts: cyclops.paint.PageFonts.new(), page_types: Map.new(), families: Map.new(), root_size: 16.0, root_size_at: 0, images: Map.new(), view: (1280.0, 720.0), watched: 0, motions: Motions.new(), above: cyclops.css.Above.new(), above_of: (cyclops.dom.NIL, 0), boxes: Map.new(), has_conditions: false, has_containers: false
     }
 }
@@ -184,6 +187,8 @@ pub fn Styles.add_rule(mut s: Styles, index: u32, rule: u32, layer: u32, selecto
         if far && pseudo.is_empty() { s.indexes[at].has_far = true }
         let is_plain = pseudo.is_empty()
         s.indexes[at].gates.push(selector.gate())
+        while s.layers.len() <= rule.to_u64() { s.layers.push(0) }
+        s.layers[rule.to_u64()] = if is_host { 0 } else { layer + 1 }
         s.indexes[at].items.push(Item { selector, pseudo, weight: if is_host { weight + 1000 } else { weight }, layer: if is_host { 0 } else { layer + 1 }, rule, far, when })
         if is_plain { s.indexes[at].plain.add(move key, is_host, item) } else { s.indexes[at].pseudo.add(move key, is_host, item) }
     }
@@ -343,6 +348,7 @@ fn Styles.block(mut s: Styles, names: Vec<str>, values: Vec<str>, important: Vec
     let out: Vec<Declaration> = []
     for name in names { if name is "container-type" | "container-name" { s.has_containers = true } }
     for i in 0..names.len() { out.push(Declaration { name: s.words.id(names[i]), value: if values[i].starts_with("-") { s.words.id(plain_name(values[i])) } else { s.words.id(values[i]) }, important: important[i] }) }
+    for d in out { if d.value == V_REVERT_LAYER { s.reverts_layers = true } }
     .Here(out)
 }
 
@@ -581,8 +587,20 @@ fn Styles.merge(mut s: Styles, rules: Vec<u32>, own: u32) -> u32 {
     if !is_complete { return NONE }
     let values: Map<u32, u32> = Map.new()
     let important: std.Set<u32> = std.Set.new()
-    for rule in rules { if s.blocks[rule.to_u64()] is .Here(block) { apply(block, s.words, mut values, mut important) } }
-    if own != NONE { if s.own_blocks[own.to_u64()] is .Here(block) { apply(block, s.words, mut values, mut important) } }
+    // What the layers below the one at hand say.
+    let below: Map<u32, u32> = Map.new()
+    let layer = NONE
+    for rule in rules {
+        if s.reverts_layers && s.layers[rule.to_u64()] != layer {
+            layer = s.layers[rule.to_u64()]
+            below = values.clone()
+        }
+        if s.blocks[rule.to_u64()] is .Here(block) { apply(block, s.words, below, mut values, mut important) }
+    }
+    if own != NONE {
+        if s.reverts_layers { below = values.clone() }
+        if s.own_blocks[own.to_u64()] is .Here(block) { apply(block, s.words, below, mut values, mut important) }
+    }
     // Animations go before everything but what is important.
     let frames = s.end_frames(values)
     for rule in frames {
@@ -591,7 +609,7 @@ fn Styles.merge(mut s: Styles, rules: Vec<u32>, own: u32) -> u32 {
         s.want_rule(rule)
     }
     if !is_complete { return NONE }
-    for rule in frames { if s.blocks[rule.to_u64()] is .Here(block) { apply(block, s.words, mut values, mut important) } }
+    for rule in frames { if s.blocks[rule.to_u64()] is .Here(block) { apply(block, s.words, below, mut values, mut important) } }
     let id = s.merged.len().to_u32()
     let moves = s.table_moves(values)
     let all = values.lookup(P_ALL) ?? NONE
@@ -620,16 +638,20 @@ fn plain_name(value: str) -> str {
 /// Whether `all` leaves this property as it is.
 fn is_apart(name: u32, words: Words) -> bool { name is P_DIRECTION | P_UNICODE_BIDI || words.texts[name.to_u64()].starts_with("--") }
 
-fn apply(block: Vec<Declaration>, words: Words, mut values: Map<u32, u32>, mut important: std.Set<u32>) {
+fn apply(block: Vec<Declaration>, words: Words, below: Map<u32, u32>, mut values: Map<u32, u32>, mut important: std.Set<u32>) {
     for d in block {
         if d.important { important.insert(d.name) } else if important.len() > 0 && (important.contains(d.name) || important.contains(P_ALL) && !is_apart(d.name, words)) { continue }
         if d.name == P_ALL {
             for name in values.keys() { if !is_apart(name, words) && (d.important || !important.contains(name)) { let _ = values.remove(name) } }
+            if d.value == V_REVERT_LAYER {
+                below.for_each({ name, v => if !is_apart(name, words) && (d.important || !important.contains(name)) { values.insert(name, v) } })
+                continue
+            }
         }
         // The shorthand resets what came before in parts.
         if d.name == P_ANIMATION { for part in ANIMATION_PARTS { let _ = values.remove(part) } }
         if d.name == V_MASK { for part in MASK_PARTS { let _ = values.remove(part) } }
-        values.insert(d.name, d.value)
+        values.insert(d.name, if d.value == V_REVERT_LAYER { below.lookup(d.name) ?? below.lookup(P_ALL) ?? d.value } else { d.value })
     }
 }
 
