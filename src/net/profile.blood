@@ -55,9 +55,17 @@ pub struct Profile {
     priv sealer: Option<Sealer>
     /// How many entries were sealed since the start.
     priv sealed: u64 = 0
+    /// Files that cannot be read as logs, and so cannot be sealed either.
+    pub unread: u64 = 0
+    /// Files have to be on the disk itself before they take the place of others.
+    priv is_careful: bool = false
+    /// When the cookies were written last, before this start.
+    pub cookies_at: i64 = 0
 }
 
 priv const HEAD: u64 = 16
+/// The first entry has to be in what `first_part` reads. No honest page has names like that.
+priv const LONGEST_NAME: u64 = 30_000
 priv const WORTH_A_MAP: u64 = 100_000
 /// What one origin may keep, with a directory and without.
 priv const MOST_ON_DISK: u64 = 1_073_741_824
@@ -96,9 +104,16 @@ pub fn open_profile(dir: str, move sealer: Option<Sealer>) -> Profile needs { st
                 p.trouble = if p.sealer.is_none() { "is sealed. CYCLOPS_PROFILE_KEY has to hold its key" } else { "was sealed with another key than that in CYCLOPS_PROFILE_KEY" }
                 return p
             }
-        } else if about.len() == 3 { plain.push(p.logs.len()) } else { continue }
-        p.logs.push(Log { context: 0, kind: about[0].clone(), origin: about[1].clone(), name: about[2].clone(), file, bytes: [], size: std.sys.Fs.stat("${dir}/${entry.name}")?.len, from: 0, count: 0, is_broken: false })
+        } else if about.len() == 3 { plain.push(p.logs.len()) } else {
+            p.unread += 1
+            continue
+        }
+        let stat = std.sys.Fs.stat("${dir}/${entry.name}")?
+        if about[0] == "cookies" { p.cookies_at = stat.modified.ns }
+        p.logs.push(Log { context: 0, kind: about[0].clone(), origin: about[1].clone(), name: about[2].clone(), file, bytes: [], size: stat.len, from: 0, count: 0, is_broken: false })
     }
+    // All of the profile is written anew here. If the power goes, one or the other has to be there.
+    p.is_careful = true
     if p.sealer.is_some() { for i in plain {
         let bytes = p.whole_file(i)
         if bytes.is_empty() {
@@ -108,6 +123,7 @@ pub fn open_profile(dir: str, move sealer: Option<Sealer>) -> Profile needs { st
         }
         p.renew(i, bytes[p.logs[i].from..bytes.len()].to_vec())
     } }
+    p.is_careful = false
     p
 }
 
@@ -177,8 +193,13 @@ priv fn write_file(path: str, how: std.sys.OpenHow, bytes: Vec<u8>) needs { std.
 }
 
 /// Puts a whole file in place of another, so that at any time there is one or the other.
-priv fn swap_file(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+fn swap_file(path: str, bytes: Vec<u8>, is_careful: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
     write_file("${path}.new", .Truncate, bytes)?
+    if is_careful {
+        let fd = std.sys.Fs.open("${path}.new", .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.sync(fd, .Ordered)?
+    }
     std.sys.Fs.rename("${path}.new", path)?
 }
 
@@ -211,7 +232,15 @@ pub fn Profile.read(mut p: Profile, i: u64) -> Vec<u8> needs { std.sys.Fs } {
     let at = from
     while at < bytes.len() {
         let end = at + HEAD + get_u32(bytes, at)
-        let .Some(plain) = s.open(about, bytes[at + HEAD..end]) else { break }
+        let .Some(plain) = s.open(about, bytes[at + HEAD..end]) else {
+            // Somebody has changed it. As with other damage the log ends here, or nobody would find
+            // what is added from now on.
+            bytes.truncate(at)
+            let mended: Result<(), std.sys.IoError> = try swap_file(p.path(p.logs[i].file), bytes, false)
+            if mended is .Err(e) { p.complain(i, e) }
+            p.logs[i].size = at
+            break
+        }
         out.append_copy(plain)
         at = end
     }
@@ -253,7 +282,7 @@ priv fn Profile.whole_file(mut p: Profile, i: u64) -> Vec<u8> needs { std.sys.Fs
     while whole(bytes, end) is .Some(next) { end = next }
     if end < bytes.len() {
         bytes.truncate(end)
-        let mended: Result<(), std.sys.IoError> = try swap_file(path, bytes)
+        let mended: Result<(), std.sys.IoError> = try swap_file(path, bytes, false)
         if mended is .Err(e) { p.complain(i, e) }
     }
     p.logs[i].size = end
@@ -280,7 +309,7 @@ pub fn Profile.add(mut p: Profile, context: u64, kind: str, origin: str, name: s
 
 priv fn Profile.begin(mut p: Profile, context: u64, kind: str, origin: str, name: str) -> u64 needs { std.sys.Fs } {
     // Only the default context is there again next time, and only for pages that have an origin.
-    let has_file = !p.dir.is_empty() && context == 0 && origin != "null"
+    let has_file = !p.dir.is_empty() && context == 0 && origin != "null" && origin.len() + name.len() < LONGEST_NAME
     p.logs.push(Log { context, kind: kind.clone(), origin: origin.clone(), name: name.clone(), file: if has_file { p.next } else { 0 }, bytes: [], size: 0, from: 0, count: 0, is_broken: false })
     let i = p.logs.len() - 1
     if has_file {
@@ -306,7 +335,7 @@ pub fn Profile.renew(mut p: Profile, i: u64, entries: Vec<u8>) needs { std.sys.F
     p.logs[i].from = all.len()
     all.append_copy(p.closed(i, entries))
     p.logs[i].size = all.len()
-    let done: Result<(), std.sys.IoError> = try swap_file(p.path(p.logs[i].file), all)
+    let done: Result<(), std.sys.IoError> = try swap_file(p.path(p.logs[i].file), all, p.is_careful)
     match done {
         .Ok(_) => p.logs[i].is_broken = false,
         .Err(e) => p.complain(i, e),

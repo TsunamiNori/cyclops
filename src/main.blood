@@ -1,7 +1,7 @@
 /// The command line.
 namespace cyclops
 
-pub const VERSION: str = "0.8.0"
+pub const VERSION: str = "0.9.0"
 /// Clients read a Chrome version out of the protocol's answers; this is the one whose events we follow.
 pub const CHROME_VERSION: str = "140.0.0.0"
 pub const USER_AGENT: str = "Mozilla/5.0 (compatible; Cyclops/${VERSION})"
@@ -98,13 +98,14 @@ fn setup_of(args: Vec<str>) -> Option<cyclops.net.Setup> needs { std.sys.Fs, std
         }
     }
     let .Some(route) = route_of(args) else { return .None }
-    let .Some(cookies) = cookies_of(args) else { return .None }
-    let .Some(dir) = option(args, "--profile-dir") else { return .Some(cyclops.net.Setup { profile: cyclops.net.no_profile(), is_walled, trusted, route, cookies }) }
+    let .Some((cookies, cookies_at)) = cookies_of(args) else { return .None }
+    let .Some(dir) = option(args, "--profile-dir") else { return .Some(cyclops.net.Setup { profile: cyclops.net.no_profile(), is_walled, trusted, route, cookies, cookies_at }) }
     let sealer: Option<cyclops.net.Sealer> = .None
-    let secret = std.os.env("CYCLOPS_PROFILE_KEY") ?? ""
-    if !secret.is_empty() {
+    // Set, but to nothing, is a mistake: a command that should have said the key has failed.
+    if std.os.env_bytes("CYCLOPS_PROFILE_KEY") is .Some(_) {
+        let secret = std.os.env("CYCLOPS_PROFILE_KEY") ?? ""
         if secret.len() < cyclops.net.LEAST_KEY {
-            std.sys.Stdio.eprintln("cyclops: CYCLOPS_PROFILE_KEY needs at least ${cyclops.net.LEAST_KEY} characters, such as those of `openssl rand -hex 32`")
+            std.sys.Stdio.eprintln("cyclops: CYCLOPS_PROFILE_KEY needs at least ${cyclops.net.LEAST_KEY} characters of plain text, such as those of `openssl rand -hex 32`")
             return .None
         }
         sealer = cyclops.net.sealer_of(secret)
@@ -114,33 +115,44 @@ fn setup_of(args: Vec<str>) -> Option<cyclops.net.Setup> needs { std.sys.Fs, std
         }
     }
     try {
+        let secret_is_set = sealer.is_some()
         let profile = cyclops.net.open_profile(dir, sealer)?
         if !profile.trouble.is_empty() {
             std.sys.Stdio.eprintln("cyclops: the profile ${dir} ${profile.trouble}")
             return .None
         }
-        .Some(cyclops.net.Setup { profile, is_walled, trusted, route, cookies })
+        if profile.unread > 0 && secret_is_set { std.sys.Stdio.eprintln("cyclops: ${profile.unread} files in ${dir} are damaged. They are not used, and not sealed") }
+        .Some(cyclops.net.Setup { profile, is_walled, trusted, route, cookies, cookies_at })
     } catch { std.sys.IoError { kind, .. } => {
         std.sys.Stdio.eprintln(if kind is .WouldBlock { "cyclops: another browser uses the profile ${dir}" } else { "cyclops: cannot use the profile ${dir}: ${kind.message()}" })
         .None
     } }
 }
 
-/// The cookies of `--cookies`. None if the file cannot be used.
-priv fn cookies_of(args: Vec<str>) -> Option<Vec<cyclops.net.Cookie>> needs { std.sys.Fs, std.sys.Stdio } {
-    let .Some(path) = option(args, "--cookies") else { return .Some([]) }
-    let about: Result<std.sys.Stat, std.sys.IoError> = try std.sys.Fs.stat(path)
-    if about is .Ok(s) && s.mode & 0o077 != 0 {
-        std.sys.Stdio.eprintln("cyclops: others on this machine can read ${path}, and with it sign in as you. `chmod 600` it first")
-        return .None
-    }
-    let (cookies, bad) = cyclops.net.cookies_in(read(path))
-    if cookies.is_empty() {
-        std.sys.Stdio.eprintln("cyclops: there are no cookies in ${path}. It has to be a cookies.txt or JSON")
-        return .None
-    }
-    if bad > 0 { std.sys.Stdio.eprintln("cyclops: ${bad} of ${cookies.len() + bad} entries in ${path} are no cookies") }
-    .Some(cookies)
+/// The cookies of `--cookies` and when the file was written. None if it cannot be used.
+priv fn cookies_of(args: Vec<str>) -> Option<(Vec<cyclops.net.Cookie>, i64)> needs { std.sys.Fs, std.sys.Stdio } {
+    let .Some(path) = option(args, "--cookies") else { return .Some(([], 0)) }
+    try {
+        // Looked at and read by the same descriptor: a path can be another file a moment later.
+        let fd = std.sys.Fs.open(path, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let about = std.sys.Fs.stat_fd(fd)?
+        if about.mode & 0o077 != 0 {
+            std.sys.Stdio.eprintln("cyclops: others on this machine can read ${path}, and with it sign in as you. `chmod 600` it first")
+            return .None
+        }
+        let bytes = std.sys.Fs.read_regular_bounded_fd(fd, 16_000_000)?
+        let (cookies, bad) = cyclops.net.cookies_in(std.text.from_utf8_lossy(bytes.view_of()))
+        if cookies.is_empty() {
+            std.sys.Stdio.eprintln("cyclops: there are no cookies in ${path}. It has to be a cookies.txt or JSON")
+            return .None
+        }
+        if bad > 0 { std.sys.Stdio.eprintln("cyclops: ${bad} of ${cookies.len() + bad} entries in ${path} are no cookies") }
+        .Some((cookies, about.modified.ns))
+    } catch { std.sys.IoError { kind, .. } => {
+        std.sys.Stdio.eprintln("cyclops: cannot read ${path}: ${kind.message()}")
+        .None
+    } }
 }
 
 /// The proxy of the command line, or of the environment as `curl` and most programs read it. One stands

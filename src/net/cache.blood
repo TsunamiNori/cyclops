@@ -132,7 +132,7 @@ fn Network.keep(n: Network, r: Request, headers: Vec<(str, str)>, body: Packed) 
     let bytes = entry(now.to_u64(), payload_of(about))
     bytes.append_copy(entry(0, body.bytes))
     // It is only a cache: a full disk is no reason to bother anybody.
-    let _ = try swap_file(path, bytes)
+    let _ = try swap_file(path, bytes, false)
 }
 
 /// Makes the directory, and throws away the oldest until there is room. Answers where it is.

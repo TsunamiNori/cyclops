@@ -117,14 +117,14 @@ const COMPILED = host.field();
 const compile = (text) => { const g = world ?? window, compiled = COMPILED.get(g) ?? COMPILED.set(g, new Map()); let f = compiled.get(text); if (f === undefined) { f = host.load("(" + text + "\n)", "", world); if (compiled.size > 300) compiled.clear(); compiled.set(text, f); } return f; };
 const argument = (a) => { if (a.objectId !== undefined) return heldValue(a.objectId); if (a.unserializableValue !== undefined) { const t = a.unserializableValue; return t === "-0" ? -0 : t.endsWith("n") ? window.BigInt(t.slice(0, -1)) : Number(t); } return a.value; };
 const runtime = {
-  "Runtime.evaluate"(p, ticket) {
+  "Runtime.evaluate"(p, ticket) { if (p.userGesture) host.onPress(false);
     const options = optionsOf(p); let value, text = String(p.expression);
     // The console lets one write `await` at the top.
     if (p.replMode && /\bawait\b/.test(text)) text = `(async () => (${text}\n))()`;
     try { value = p.includeCommandLineAPI ? withHelpers(() => host.load(text, "", world)) : host.load(text, "", world); } catch (e) { return thrown(e, options); }
     return deliver(value, p.replMode ? { awaitPromise: true } : p, ticket, options);
   },
-  "Runtime.callFunctionOn"(p, ticket) {
+  "Runtime.callFunctionOn"(p, ticket) { if (p.userGesture) host.onPress(false);
     if (p.objectId !== undefined && held.has(p.objectId)) world = held.get(p.objectId).world;
     const options = optionsOf(p), self = p.objectId === undefined ? undefined : heldValue(p.objectId), args = (p.arguments ?? []).map(argument); let f, value;
     try { f = compile(p.functionDeclaration); } catch (e) { return thrown(e, options); }
@@ -472,8 +472,9 @@ host.onFrame = (f, what) => {
   if (what === "here" && (firsts.length > 0 || bound.size > 0)) host.worldIn(f.document);
 };
 host.setHook("debug", (json) => { Object.assign(setup, JSON.parse(json)); host.showFrames(); });
-/** A page asks for files. Nobody sits here to choose them, but a client may have some. */
-host.onFilesWanted = (e) => { const d = host.ownerOf(e); ask("event", { method: "Page.fileChooserOpened", params: { frameId: frameName(d === document ? undefined : host.shownAround(d)), mode: e.multiple ? "selectMultiple" : "selectSingle", backendNodeId: idOf(e) } }); };
+/** A page asks for files, which it may only after somebody has pressed something. Nobody sits here to choose
+ *  them, but a client may have some. */
+host.onFilesWanted = (e) => { if (!host.isPressed()) return; const d = host.ownerOf(e); ask("event", { method: "Page.fileChooserOpened", params: { frameId: frameName(d === document ? undefined : host.shownAround(d)), mode: e.multiple ? "selectMultiple" : "selectSingle", backendNodeId: idOf(e) } }); };
 /** Finds the file input a debugger names, so that Blood can hand files to it. */
 host.setHook("fileInput", (json) => { try { const n = nodeOf(JSON.parse(json)); return isHtml(n, "input") && n.type === "file" ? n : null; } catch { return null; } });
 host.onUncaught = (error) => { ask("exception", failure(error, { preview: true })); };

@@ -5,7 +5,7 @@
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check, connect, pause, same, start, until } from "./client.mjs";
@@ -66,7 +66,7 @@ const type = async (p, selector, text) => { await click(p, selector); for (const
 const enter = async (p) => { await p.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }); await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); };
 const session = async (args, f, env) => { const b = await begin(args, env), c = await connect(b.url); try { return await f(c); } finally { c.raw("Browser.close"); await b.ended; } };
 /** `start` with other variables: they are read when the browser starts. */
-const begin = (args, env = {}) => { const old = { ...process.env }; Object.assign(process.env, env); try { return start(...args); } finally { for (const k of Object.keys(env)) if (k in old) process.env[k] = old[k]; else delete process.env[k]; } };
+const begin = (args, env = {}) => { const old = { ...process.env }; for (const k of Object.keys(env)) if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; try { return start(...args); } finally { for (const k of Object.keys(env)) if (k in old) process.env[k] = old[k]; else delete process.env[k]; } };
 /** One run of the program to its end. */
 const once = async (args, env = {}) => { const child = spawn(BIN, args, { env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] }); let out = ""; for (const s of [child.stdout, child.stderr]) s.on("data", (x) => (out += x)); const end = setTimeout(() => child.kill(), 8000), code = await new Promise((d) => child.on("close", d)); clearTimeout(end); return { code, out }; };
 const files = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name));
@@ -78,7 +78,7 @@ const KEEP = `new Promise((d) => { const r = indexedDB.open("notes", 1); r.onupg
 const KEPT = `new Promise((d) => { const r = indexedDB.open("notes", 1); r.onsuccess = () => { const g = r.result.transaction("s").objectStore("s").get(1); g.onsuccess = () => d(g.result); }; })`;
 const stillIn = async (c) => { same(await (await visit(c, "/home")).run("who.textContent"), "Ann", "with the cookie"); const p = await visit(c, "/app"); await until(() => p.run("who.textContent === 'Ann'"), "the app that keeps a token"); same(await p.run(KEPT), NOTE, "the database"); };
 
-const KEY = { CYCLOPS_PROFILE_KEY: randomBytes(32).toString("hex") }, OTHER = { CYCLOPS_PROFILE_KEY: randomBytes(32).toString("hex") }, NONE = { CYCLOPS_PROFILE_KEY: "" };
+const KEY = { CYCLOPS_PROFILE_KEY: randomBytes(32).toString("hex") }, OTHER = { CYCLOPS_PROFILE_KEY: randomBytes(32).toString("hex") }, NONE = { CYCLOPS_PROFILE_KEY: undefined };
 const cases = {
   async "with a name and a password"(dir) {
     await session([], async (c) => {
@@ -100,8 +100,8 @@ const cases = {
     await session(at, async (c) => { await signIn(c, true); await signInApp(c).then((p) => p.run(KEEP)); }, KEY);
     same(found(p), [], "what can be read"); await session(at, stillIn, KEY); same(found(p), [], "what can be read later");
     const before = files(p).filter((f) => f.endsWith(".log")).map((f) => sum(readFileSync(f)));
-    for (const [env, says] of [[NONE, "is sealed"], [OTHER, "another key"], [{ CYCLOPS_PROFILE_KEY: "short" }, "at least 32"]]) for (const command of [["serve", "--port", "0"], ["fetch", site + "/home"]]) {
-      const { code, out } = await once([...command, ...at], env); check(code === 1 && out.includes(says), `${command[0]} said ${code} ${out}`); check(!Object.values(env).some((v) => v.length > 5 && out.includes(v)), "it says the key");
+    for (const [env, says] of [[NONE, "is sealed"], [OTHER, "another key"], [{ CYCLOPS_PROFILE_KEY: "short" }, "at least 32"], [{ CYCLOPS_PROFILE_KEY: "" }, "at least 32"]]) for (const command of [["serve", "--port", "0"], ["fetch", site + "/home"]]) {
+      const { code, out } = await once([...command, ...at], env); check(code === 1 && out.includes(says), `${command[0]} said ${code} ${out}`); check(!Object.values(env).some((v) => v?.length > 5 && out.includes(v)), "it says the key");
     }
     same(files(p).filter((f) => f.endsWith(".log")).map((f) => sum(readFileSync(f))), before, "the files after wrong keys"); await session(at, stillIn, KEY);
   },
@@ -132,14 +132,21 @@ const cases = {
     const { code, out } = await once(["fetch", site + "/home", "--text", "--cookies", json]); check(code === 0 && out.trim() === "Ann", `fetch said ${code} ${out.replaceAll(SESSION, "THE VALUE")}`);
     // Into a profile: from then on the file is not needed.
     const at = ["--profile-dir", join(dir, "p")]; await session([...at, "--cookies", json], (c) => visit(c, "/home"), KEY); await session(at, (c) => visit(c, "/home"), KEY);
+    // The one that was written later counts: an old file does not bring back what the site has changed, nor delete it.
+    const other = join(dir, "other.json"), one = (value, more) => JSON.stringify([{ name: "sid", value, domain: "127.0.0.1", path: "/", expirationDate: Date.now() / 1000 + 9999, ...more }]); put(other, one("old")); utimesSync(other, 1e9, 1e9);
+    await session([...at, "--cookies", other], (c) => visit(c, "/home"), KEY); put(other, one("gone", { expirationDate: 1e9 })); await session([...at, "--cookies", text], (c) => visit(c, "/home"), KEY);
+    put(other, one("new")); utimesSync(other, Date.now() / 1000 + 5, Date.now() / 1000 + 5); await session([...at, "--cookies", other], (c) => visit(c, "/home", "/in"), KEY);
     // What is refused, and that no message tells more than it has to.
-    const open = join(dir, "open.json"), odd = join(dir, "odd.json"); put(open, readFileSync(json), 0o644); put(odd, `[{"name":"sid","value":"${SESSION}"}]`);
-    for (const [f, says] of [[open, "chmod 600"], [odd, "no cookies"], [join(dir, "none"), ""]]) { const r = await once(["fetch", site + "/home", "--cookies", f]); check(r.code !== 0 && r.out.includes(says), `${says}: ${r.code}`); check(!r.out.includes(SESSION) && !r.out.includes("sid"), `${says}: it tells too much`); }
+    const open = join(dir, "open.json"), odd = join(dir, "odd.json"); put(open, readFileSync(json), 0o644); put(odd, `[{"name":"sid","value":"${SESSION}"}]`); const link = join(dir, "link"), good = join(dir, "good"); symlinkSync(open, link); symlinkSync(json, good);
+    for (const [f, says] of [[open, "chmod 600"], [link, "chmod 600"], [odd, "no cookies"], [join(dir, "none"), "cannot read"]]) { const r = await once(["fetch", site + "/home", "--cookies", f]); check(r.code !== 0 && r.out.includes(says), `${says}: ${r.code}`); check(!r.out.includes(SESSION) && !r.out.includes("sid"), `${says}: it tells too much`); }
+    same((await once(["fetch", site + "/home", "--text", "--cookies", good])).out.trim(), "Ann", "through a link");
   },
   async "pictures and a video"(dir) {
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg==", "base64"), clip = randomBytes(12_000_000), a = join(dir, "\u1ea3nh 1.png"), b = join(dir, "clip.MP4"); writeFileSync(a, png); writeFileSync(b, clip);
     await session(["--files", dir], async (c) => {
-      const p = await visit(c, "/post"); await p.send("Page.setInterceptFileChooserDialog", { enabled: true }); await p.send("Network.enable"); await click(p, "#pick");
+      const p = await visit(c, "/post"); await p.send("Page.setInterceptFileChooserDialog", { enabled: true }); await p.send("Network.enable");
+      const asked = () => c.events.filter((e) => e.method === "Page.fileChooserOpened").length; await p.run("file.click(); file.showPicker()"); same(asked(), 0, "the questions before anybody pressed something");
+      await p.send("Runtime.evaluate", { expression: "file.click()", userGesture: true }); same(asked(), 1, "the questions of a client"); c.events.length = 0; await click(p, "#pick");
       const e = await until(() => c.events.find((e) => e.method === "Page.fileChooserOpened"), "the question for files"); same(e.params.mode, "selectMultiple", "how many");
       await p.send("DOM.setFileInputFiles", { files: [a, b], backendNodeId: e.params.backendNodeId });
       same(await p.run("seen"), [[["\u1ea3nh 1.png", "image/png", png.length], ["clip.MP4", "video/mp4", clip.length]]], "what the page sees"); await until(() => p.run("shown.naturalWidth === 2 && shown.naturalHeight === 3"), "the preview");
@@ -157,7 +164,7 @@ const cases = {
       // A field that is not in the page at all, and nobody who wants to hear of it.
       await p.run(`window.loose = document.createElement("input"); loose.type = "file"; loose.onchange = () => { window.late = loose.files[0].name; }; loose.click()`); const l = await until(() => c.events.filter((e) => e.method === "Page.fileChooserOpened")[1], "the second question"); same(l.params.mode, "selectSingle", "how many now");
       await p.send("DOM.setFileInputFiles", { files: [a], backendNodeId: l.params.backendNodeId }); same(await p.run("window.late"), "\u1ea3nh 1.png", "the loose field");
-      await p.send("Page.setInterceptFileChooserDialog", { enabled: false }); await p.run("file.click()"); same(c.events.filter((e) => e.method === "Page.fileChooserOpened").length, 2, "the questions at last");
+      await p.send("Page.setInterceptFileChooserDialog", { enabled: false }); await click(p, "#pick"); same(asked(), 2, "the questions at last");
     });
   },
 };

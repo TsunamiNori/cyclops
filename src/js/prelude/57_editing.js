@@ -67,7 +67,7 @@ const listsOf = (step) => { const out = new Map(), add = (n) => { if (host.kind(
 const travel = (e, isBack, isQuiet = false) => {
   const past = PAST.get(e), from = isBack ? past?.done : past?.undone; if (from === undefined || from.length === 0 || isLocked(e)) return false;
   const type = isBack ? "historyUndo" : "historyRedo"; if (!isQuiet && !announce(e, "beforeinput", type, null, { targetRanges: rangesNow(e) })) return true;
-  const step = from.pop(); if (step === undefined) return true; if (isField(e) && textOf(e) !== step.changes[0][isBack ? "now" : "was"]) { PAST.delete(e); return true; }
+  const step = from.pop(); if (step === undefined) return true; if (isField(e) && textOf(e) !== step.changes[0][isBack ? "now" : "was"]) { PAST.drop(e); return true; }
   if (isField(e)) flip(e, step.changes[0], isBack); else if (isBack) { step.lists = listsOf(step); for (const c of step.changes.reverse()) flip(e, c, true); step.changes.reverse(); }
   else { for (const c of step.changes) if (c.added === undefined) flip(e, c, false); for (const [on, list] of step.lists) if (list.length !== on.childNodes.length || list.some((n, i) => n !== on.childNodes[i])) on.replaceChildren(...list); }
   goBackTo(e, isBack ? step.before : step.after); (isBack ? past.undone : past.done).push(step); past.isOpen = false; if (isField(e)) host.typed.set(e, true);
@@ -81,7 +81,8 @@ const isLocked = (e) => isField(e) && (e.readOnly || e.disabled), rangesNow = (e
  * Asks, does it, tells. `how.text` is told as new text, too, `how.spans` is what will be replaced, and with `how.isQuiet`
  * nobody is asked. `act` gets the selection of an editor.
  */
-const change = (e, type, data, act, how = {}) => {
+const change = (e, type, data, act, how) => {
+  how = { __proto__: null, ...how };
   if (isLocked(e)) return false; const s = isField(e) ? undefined : place(e); if (s === null) return false; const { more } = how;
   if (!how.isQuiet && (!announce(e, "beforeinput", type, data, { ...more, targetRanges: how.spans ?? rangesNow(e) }) || how.text !== undefined && !announceText(e, how.text)) || !host.isInPage(e)) return false;
   if (!isField(e) && place(e) === null) return false; const isDone = keep(e, how.isTyped ?? /^(insertText|insertParagraph|insertLineBreak|delete(Content|Word|SoftLine)(Back|For)ward)$/.test(type), () => { act(s); }); if (!isDone) return false;
@@ -333,7 +334,7 @@ const BLOCKS = ["p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquo
 const partsOf = (box, html, isClean) => {
   const t = make(box, "template"); t.innerHTML = html; const all = t.content; if (!isClean) return all;
   for (const e of [...all.querySelectorAll("script, style, meta, link, title, base, iframe, object, embed, noscript, template")]) e.remove();
-  for (const e of all.querySelectorAll("*")) for (const { name, value } of [...e.attributes]) if (/^on/i.test(name) || /^(href|src|action|formaction|xlink:href)$/i.test(name) && /^[\s\0-\x1f]*javascript:/i.test(value)) e.removeAttribute(name);
+  for (const e of all.querySelectorAll("*")) for (const { name, value } of [...e.attributes]) if (/^on/i.test(name) || /^(href|src|action|formaction|xlink:href)$/i.test(name) && /^javascript:/i.test(value.replace(/[\0-\x20]/g, ""))) e.removeAttribute(name);
   const walk = host.ownerOf(all).createTreeWalker(all, 128), notes = []; for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) notes.push(n); for (const n of notes) n.remove(); return all;
 };
 const PLAIN = /^(p|div)$/, isBlockName = (n) => host.kind(n) === 1 && /^(address|article|aside|blockquote|dd|details|div|dl|dt|figure|footer|form|h[1-6]|header|hr|li|main|nav|ol|p|pre|section|table|ul)$/.test(host.name(n));
@@ -396,8 +397,9 @@ const COMMANDS = Object.assign(Object.create(null), {
   inserthorizontalrule: { run: (e) => change(e, "insertHorizontalRule", null, (s) => { const f = host.ownerOf(e).createDocumentFragment(); f.append(make(e, "hr")); putMarkup(e, s, f); }, { isQuiet: true }), isRich: true },
 });
 const hasSelected = (e) => { if (isField(e)) { const [a, b] = spanOf(e); return a !== b; } return !(selectionIn(e)?.isCollapsed ?? true); };
+for (const name in COMMANDS) Object.setPrototypeOf(COMMANDS[name], null); // or a page could add to them
 /** These work without an editor. A page may answer "copy" though nothing is selected. */
-const FREE = { selectall: { run: selectAll, isReady: () => true }, copy: { run: (e) => copy(e, false), isReady: hasSelected }, cut: { run: (e) => copy(e, true), isReady: hasSelected } };
+const FREE = { __proto__: null, selectall: { __proto__: null, run: selectAll, isReady: () => true }, copy: { __proto__: null, run: (e) => copy(e, false), isReady: hasSelected }, cut: { __proto__: null, run: (e) => copy(e, true), isReady: hasSelected } };
 const find = (doc, name) => {
   name = String(name).toLowerCase(); const free = FREE[name]; if (Object.hasOwn(FREE, name)) { const e = host.focusedElement(), n = host.selectionOf(doc)?.focusNode ?? null; return { c: free, e: e !== null && isField(e) && host.ownerOf(e) === doc ? e : n === null ? doc.body : host.kind(n) === 1 ? n : above(n) ?? doc.body }; }
   const c = COMMANDS[name], e = c === undefined ? null : inUse(doc); return e === null || isLocked(e) || c.isRich && (isField(e) || isPlain(e)) ? null : { c, e, s: isField(e) ? null : place(e) };

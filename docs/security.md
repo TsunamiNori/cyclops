@@ -37,12 +37,13 @@ cyclops serve --profile-dir ./me
 - A plain profile is sealed the first time it is opened with a key. The disk may keep the old bytes in free space, and backups have them too, so signing in anew is the clean way.
 - To see without the key: which sites have stored something, in what kind of store, how much and when. The cache of scripts and style sheets and the compiled code are not sealed; answers to what a page asks by itself are never in there.
 - Large buffers of a page that sleeps, and bodies that a client may ask for, still go into files in plain form, as said below.
-- The file of one site cannot be passed off as that of another, and changes are noticed. An older copy of the same file is not.
+- It keeps others from reading, not from writing. Who can write to the profile can delete from it, put older entries back, or add a log in plain form, which is then taken in and sealed. What was sealed for one site does not open for another.
+- A large database is read whole when a page opens it, where a plain one stays in its file. That takes time and memory.
 - The key helps against who reads the disk. It does not help against a program that runs as you while the browser does: on most systems that can read the variables and the memory of your other programs.
 
 ## A session from another browser
 
-`--cookies FILE` starts with the cookies in FILE, a `cookies.txt` or the JSON that Playwright and Puppeteer write. The browser refuses a file that others on the machine can read. It says how many entries it could not use, never a name or a value. With `--profile-dir` they go into the profile, so delete the file after that: it is as good as a password. Any client that is connected can read all cookies with `Storage.getCookies`, as in Chrome.
+`--cookies FILE` starts with the cookies in FILE, a `cookies.txt` or the JSON that Playwright and Puppeteer write. The browser refuses a file that others on the machine can read. It says how many entries it could not use, never a name or a value. With `--profile-dir` those that have an end go into the profile, and after that the file is not needed: delete it, for it is as good as a password. Those without an end are gone when the browser is, as in Chrome, so for them the file has to stay. If the profile and the file both have a cookie, the one written later counts: a new file replaces what is there, and an old one does not bring back what the site has changed since. Any client that is connected can read all cookies with `Storage.getCookies`, as in Chrome.
 
 Take only sessions that are yours, and expect a site to end one that turns up in another browser.
 
@@ -58,7 +59,7 @@ Tools that look at Blood packages point at these places. They are meant to be th
 
 - **C and C++** (`ffi` in `package.blood`). V8 runs the scripts of pages. `src/v8` says in C what we want of it, and has the few calls to the system that Blood's library lacks: Seatbelt, Landlock and seccomp, memory that is mapped, and the stack a tab runs on. `src/net/interfaces.c` lists the addresses of this machine for `--block-private-networks`, `src/net/trust.c` asks macOS for its certificates, and `src/cdp/fallen.c` catches a tab that has stopped.
 - **`std.Unsafe`** is given once, in `main`, since calls into C need it. No other part of the browser asks for it by itself; `cyclops.js.Engine` stands between.
-- **Another program** is started in one place, `src/api.blood`: `cyclops api` starts itself once for each picture, so that one page cannot spoil the next. No shell is in between. The address and the options go in as arguments of their own, after they have been checked.
+- **Programs that are started** are all Cyclops itself, without a shell in between. `cyclops api` does it once for each picture (`src/api.blood`), so that one page cannot spoil the next; the address and the options go in as arguments of their own, after they have been checked. On macOS the program begins once more with another setting for memory (`src/again.blood`), and a helper asks the system for its certificates (`src/net/trust.c`). They get the same variables.
 - **Cryptography that nobody has audited:** TLS from Blood's own packages, the client for TLS 1.2, and what `crypto.subtle` offers to pages. Sealed profiles use the AES-GCM of Blood's standard library. `tools/webcrypto.mjs` compares ours with that of Node.
 
 [packaging/accepted-findings.toml](../packaging/accepted-findings.toml) says the same to [blood-scanner](https://github.com/hashgraph-online/blood-scanner).
