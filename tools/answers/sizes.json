@@ -54,5 +54,7 @@
 ["position:absolute;left:300px;right:200px",310,5,12,25],
 ["aspect-ratio:1/1;height:2px;width:auto;float:left",10,0,65.359375,4],
 ["aspect-ratio:1/1;height:2px;min-width:0;float:left",10,0,14,4],
+["width:200px;width:-moz-fit-content",10,0,212,25],
+["width:10px;min-width:-moz-max-content",10,25,22,71],
 [true,true,true,true,true,false]
 ]

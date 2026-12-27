@@ -79,6 +79,9 @@ pub struct Styles {
     /// The layer of every rule, and whether anything says `revert-layer`, for which that counts.
     layers: Vec<u32>
     reverts_layers: bool
+    /// Whether a rule is about `::marker`, and whether some `content` names a counter.
+    has_marks: bool
+    has_counters: bool
     /// `@keyframes`, by name.
     frames: Map<u32, Frames>
     own_ids: Map<str, u32>
@@ -130,7 +133,7 @@ pub struct Styles {
 
 pub fn Styles.new() -> Styles {
     Styles {
-        words: Words.new(), indexes: [], roots: Map.new(), generation: 1, blocks: [], layers: [], reverts_layers: false, frames: Map.new(), own_ids: Map.new(), own_texts: [], own_blocks: [], merged: [], merged_ids: Map.new()
+        words: Words.new(), indexes: [], roots: Map.new(), generation: 1, blocks: [], layers: [], reverts_layers: false, has_marks: false, has_counters: false, frames: Map.new(), own_ids: Map.new(), own_texts: [], own_blocks: [], merged: [], merged_ids: Map.new()
         known: [], ghosts: Map.new(), has_broken: false, needs: [], slots: [], looks: [], supplies: 1, turns: 1, trails: [], fonts: cyclops.paint.PageFonts.new(), page_types: Map.new(), families: Map.new(), root_size: 16.0, root_size_at: 0, images: Map.new(), view: (1280.0, 720.0), watched: 0, motions: Motions.new(), above: cyclops.css.Above.new(), above_of: (cyclops.dom.NIL, 0), boxes: Map.new(), has_conditions: false, has_containers: false
     }
 }
@@ -186,6 +189,7 @@ pub fn Styles.add_rule(mut s: Styles, index: u32, rule: u32, layer: u32, selecto
         let item = s.indexes[at].items.len().to_u32()
         if far && pseudo.is_empty() { s.indexes[at].has_far = true }
         let is_plain = pseudo.is_empty()
+        if pseudo == "marker" { s.has_marks = true }
         s.indexes[at].gates.push(selector.gate())
         while s.layers.len() <= rule.to_u64() { s.layers.push(0) }
         s.layers[rule.to_u64()] = if is_host { 0 } else { layer + 1 }
@@ -348,7 +352,10 @@ fn Styles.block(mut s: Styles, names: Vec<str>, values: Vec<str>, important: Vec
     let out: Vec<Declaration> = []
     for name in names { if name is "container-type" | "container-name" { s.has_containers = true } }
     for i in 0..names.len() { out.push(Declaration { name: s.words.id(names[i]), value: if values[i].starts_with("-") { s.words.id(plain_name(values[i])) } else { s.words.id(values[i]) }, important: important[i] }) }
-    for d in out { if d.value == V_REVERT_LAYER { s.reverts_layers = true } }
+    for d in out {
+        if d.value == V_REVERT_LAYER { s.reverts_layers = true }
+        if d.name == P_CONTENT && s.words.text(d.value).contains("counter") { s.has_counters = true }
+    }
     .Here(out)
 }
 
@@ -536,6 +543,8 @@ fn Styles.merged_of(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> u32 
     merged
 }
 
+fn Styles.counts_marks(s: Styles) -> bool { s.has_marks && s.has_counters }
+
 fn Styles.has_pseudo(s: Styles) -> bool {
     for i in 0..s.indexes.len() { if s.indexes[i].pseudo.count > 0 { return true } }
     false
@@ -627,10 +636,10 @@ fn Styles.want_rule(mut s: Styles, rule: u32) {
 /// What a size from the time before the standard is called today.
 fn plain_name(value: str) -> str {
     match value {
-        "-webkit-fill-available" | "-moz-available" => "stretch",
-        "-webkit-max-content" | "-moz-max-content" => "max-content",
-        "-webkit-min-content" | "-moz-min-content" => "min-content",
-        "-webkit-fit-content" | "-moz-fit-content" => "fit-content",
+        "-webkit-fill-available" => "stretch",
+        "-webkit-max-content" => "max-content",
+        "-webkit-min-content" => "min-content",
+        "-webkit-fit-content" => "fit-content",
         _ => value.clone(),
     }
 }

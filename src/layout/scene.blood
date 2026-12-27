@@ -37,19 +37,9 @@ pub fn Layout.load_fonts(mut l: Layout, doc: cyclops.dom.Document, mut fonts: cy
         if above == NIL { continue }
         if l.texts[node].0 != l.runs && !(is_drawn_text(doc, above) && !doc.is_element(node)) { continue }
         let face = l.face_of(doc, above)
-        let own: Option<u32> = if l.look(doc, above).type.face is .Page(choice) { .Some(choice) } else { .None }
-        if own is .Some(choice) { face = l.styles.fonts.fallback(choice) }
-        fonts.load(face)
-        if has_emoji(doc.nodes[node].text) {
-            let letters: Vec<u32> = [c for c: u32 in doc.nodes[node].text.chars()]
-            fonts.ask_emoji(letters[..], l.look(doc, above).size)
-        }
-        for c: u32 in doc.nodes[node].text.chars() {
-            if c >= 0x1f000 && c < 0x1fb00 { continue }
-            if own is .Some(choice) && l.styles.fonts.has(choice, c) { continue }
-            if c > 0x24f && rare.len() < 5000 && !(c >= 0xe000 && c < 0xf900) { rare.push((face, c)) }
-        }
+        l.load_for(mut fonts, l.look(doc, above).type, face, doc.nodes[node].text, mut rare)
     }
+    for mark in l.marker_texts(doc) { l.load_for(mut fonts, mark.type, mark.face, mark.text, mut rare) }
     fonts.load_emoji()
     // Fields and numbers of lists have no text of their own.
     for face in [0u64, 2, 4, 8] { fonts.load(face) }
@@ -59,6 +49,32 @@ pub fn Layout.load_fonts(mut l: Layout, doc: cyclops.dom.Document, mut fonts: cy
             break
         }
     }
+}
+
+fn Layout.load_for(mut l: Layout, mut fonts: cyclops.paint.Fonts, type: Type, number: u64, text: str, mut rare: Vec<(u64, u32)>) needs { std.sys.Fs } {
+    let face = number
+    let own: Option<u32> = if type.face is .Page(choice) { .Some(choice) } else { .None }
+    if own is .Some(choice) { face = l.styles.fonts.fallback(choice) }
+    fonts.load(face)
+    if has_emoji(text) {
+        let letters: Vec<u32> = [c for c: u32 in text.chars()]
+        fonts.ask_emoji(letters[..], type.size)
+    }
+    for c: u32 in text.chars() {
+        if c >= 0x1f000 && c < 0x1fb00 { continue }
+        if own is .Some(choice) && l.styles.fonts.has(choice, c) { continue }
+        if c > 0x24f && rare.len() < 5000 && !(c >= 0xe000 && c < 0xf900) { rare.push((face, c)) }
+    }
+}
+
+/// The list markers on the page that are text.
+fn Layout.marker_texts(mut l: Layout, doc: cyclops.dom.Document) -> Vec<Marker> {
+    let out: Vec<Marker> = []
+    for node in 0..std.num.min(l.placed.len(), doc.nodes.len()) {
+        if l.placed[node].run != l.runs || !doc.is_element(node) || l.look(doc, node).display != V_LIST_ITEM { continue }
+        if l.marker(doc, node) is .Some(mark) && !mark.text.is_empty() { out.push(mark) }
+    }
+    out
 }
 
 /// The files of the page that its text needs and that are not here yet.
@@ -80,6 +96,14 @@ pub fn Layout.missing_fonts(mut l: Layout, doc: cyclops.dom.Document) -> Vec<u64
         }
         let is_upper = l.look(doc, above).type.is_upper
         for c: u32 in doc.nodes[node].text.chars() { if c >= 32 { letters[at].insert(if is_upper { capital(c) } else { c }) } }
+    }
+    for mark in l.marker_texts(doc) {
+        let at = kinds.lookup(mark.font) ?? {
+            kinds.insert(mark.font, letters.len())
+            letters.push(std.Set.new())
+            letters.len() - 1
+        }
+        for c: u32 in mark.text.chars() { letters[at].insert(c) }
     }
     kinds.for_each({ kind, at => {
         let text: Vec<u32> = []

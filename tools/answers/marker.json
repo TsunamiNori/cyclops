@@ -16,5 +16,16 @@
 [" floating",722,393,73.59375,20,"inside"],
 ["in dec bold first",722.25,0,121.1875,23,"inside"],
 ["in a block inside",700,46,121.1875,46,"inside"],
+[" led by a space",722,401,300,20,"inside"],
+[" led by a space",722,421,300,20,"inside"],
+[" abc",713.359375,441,300,60,"inside"],
+[" b",713.359375,461,300,20,"inside"],
+[" c",713.359375,481,300,20,"inside"],
+[" d",713.359375,501,300,20,"inside"],
+[" after a word",730.234375,521,300,20,"inside"],
+["said words",730.25,541,300,20,"inside"],
+[" one",732.046875,560,300,21,"inside"],
+[" two",732.046875,581,300,21,"inside"],
+[" incomprehensibilities",700,623,148.515625,40,"inside"],
 ["rgb(0, 128, 0)","32px"]
 ]

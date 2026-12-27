@@ -11,7 +11,7 @@ const { holds } = host, isInside = (n, top) => n === top || !isAttr(n) && !isAtt
 const wants = (n, args, what) => { if (args.length < n) throw new TypeError(`Failed to execute '${what}': ${n} argument${n > 1 ? "s" : ""} required, but only ${args.length} present.`); };
 
 /** Whether white space in a text is shown as one space each. */
-const collapses = (n) => { const e = host.parentElement(n); return e !== null && !/^(pre$|pre-wrap|break)/.test(window.getComputedStyle(e).whiteSpace); };
+const collapses = host.collapses = (n) => { const e = host.parentElement(n); return e !== null && !/^(pre$|pre-wrap|break)/.test(window.getComputedStyle(e).whiteSpace); };
 /** How far from the start of a piece `t` of a text the letter at `i` begins. */
 const along = (n, t, i) => { if (i <= t.at) return 0; const end = t.at + t.length; if (i >= end) return t.width; const text = host.data(n).slice(t.at, i); return Math.min(t.width, host.widthIn(host.parentElement(n), collapses(n) ? text.replace(/[\t\n\f\r ]+/g, " ") : text)); };
 /** Where one place is, seen from another: -1 before it, 0 there, 1 behind it. Both are in one tree. */
@@ -132,7 +132,7 @@ def(window.Document.prototype, { caretPositionFromPoint(x, y) { const c = caretA
 
 // Where a caret can stand
 
-const isBlockBox = (e) => !/^(inline|contents|ruby|none)/.test(host.displayOf(e)), ATOMS = /^(img|input|button|canvas|svg|video|audio|textarea|select|iframe|object|embed|hr)$/;
+const isBlockBox = host.isBlockBox = (e) => !/^(inline|contents|ruby|none)/.test(host.displayOf(e)), ATOMS = /^(img|input|button|canvas|svg|video|audio|textarea|select|iframe|object|embed|hr)$/;
 /** The outermost element around `n` that can be edited, or the body. */
 const editorOf = (n) => { let top = null; for (let e = host.kind(n) === ELEMENT ? n : host.parentElement(n); e !== null; e = host.parentElement(e)) { const v = e.getAttribute("contenteditable"); if (v === "false") break; if (v !== null) top = e; } return top; };
 const inLine = (a, b) => { const m = a.y + a.height / 2, k = b.y + b.height / 2; return m >= b.y && m <= b.y + b.height || k >= a.y && k <= a.y + a.height; };
@@ -174,8 +174,9 @@ class Stops {
     if (before.kind === "gap" && next !== undefined && next.kind !== "edge" && next.kind !== "br") return { x: next.x, y: next.y, width: 0, height: next.height };
     return { x: before.t === undefined ? before.x + before.width : before.x + along(before.to[0], before.t, before.to[1]), y: before.y, width: 0, height: before.height };
   }
-  startOf(k) { const line = this.boxOf(k); while (k > 0 && inLine(this.boxOf(k - 1), line)) k--; return k; }
-  endOf(k) { const line = this.boxOf(k), end = this.all.length; while (k < end && inLine(this.boxOf(k + 1), line)) k++; return k; }
+  // Blocks may stand side by side, but no line goes on from one into the next.
+  startOf(k) { const line = this.boxOf(k); while (k > 0 && this.all[k - 1].kind !== "edge" && inLine(this.boxOf(k - 1), line)) k--; return k; }
+  endOf(k) { const line = this.boxOf(k), end = this.all.length; while (k < end && this.all[k].kind !== "edge" && inLine(this.boxOf(k + 1), line)) k++; return k; }
   /** The place in the line above or below that is nearest to `x`, of two as near the first. */
   nextLine(k, by, x) { let at = by < 0 ? this.startOf(k) - 1 : this.endOf(k) + 1; if (at < 0 || at > this.all.length) return k; const end = by < 0 ? this.startOf(at) : this.endOf(at); let best = at; for (; ; at += by) { if (Math.abs(this.boxOf(at).x - x) < Math.abs(this.boxOf(best).x - x) - by * 0.1) best = at; if (at === end) return best; } }
   nextWord(k, by) { const isWord = (i) => { const t = this.all[i]; return t?.kind === "letter" && /[\p{L}\p{N}\p{M}_]/u.test(host.data(t.from[0]).slice(t.from[1], t.to[1])); }, at = (i) => by < 0 ? i - 1 : i, isIn = (i) => at(i) >= 0 && at(i) < this.all.length; while (isIn(k) && !isWord(at(k))) k += by; while (isIn(k) && isWord(at(k))) k += by; return k; }

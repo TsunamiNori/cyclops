@@ -73,7 +73,7 @@ priv fn escape(text: str) -> str {
     for i in 0..text.len() {
         let c = text.byte(i)
         if c == '#' || c == '?' && part == '/' { part = c }
-        let is_mark = c is '"' | '<' | '>' || c == '`' && part != '?' || part == '/' && c is '{' | '}' | '^'
+        let is_mark = c is '"' | '<' | '>' || c == '`' && part != '?' || c == '\'' && part == '?' || part == '/' && c is '{' | '}' | '^'
         if c > 32 && c < 127 && !is_mark { continue }
         // A letter has several bytes, and between them a text cannot be cut.
         if from < i { out.push(text[from..i]) }

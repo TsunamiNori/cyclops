@@ -72,7 +72,7 @@ const waiting = () => { if (isReady) { ready = Promise.withResolvers(); isReady 
 /** Fetches the files that the text of the page needs, as far as nobody did so yet, and says whether there were any. */
 const startMissing = () => { if (byNumber.size === 0) return false; const missing = host.askStyle(host.missingFonts) ?? "", faces = missing === "" ? [] : missing.split(" ").map((n) => byNumber.get(+n)).filter((f) => f.status === "unloaded"); for (const f of faces) fetchFace(f); return faces.length > 0; };
 /** Keeps the promise of `ready` once the page is read and styled, and what its text needs is here. */
-const settleReady = host.settleFonts = () => { if (isReady || running.size > 0 || !host.isStyled()) return; if (byNumber.size > 0) { host.pageSize(); if (startMissing()) return; } isReady = true; ready.resolve(fonts); };
+const settleReady = host.settleFonts = () => { if (isReady || running.size > 0 || !host.isStyled()) return; host.indexStyles(); if (byNumber.size > 0) { host.pageSize(); if (startMissing()) return; } isReady = true; ready.resolve(fonts); };
 let isAsked = false;
 host.onLayout = () => { if (byNumber.size === 0 || isAsked) return; isAsked = true; later(() => { isAsked = false; startMissing(); }); };
 const begin = (face) => { if (running.size === 0) { waiting(); later(() => host.fire(fonts, "loading", { fontfaces: [face] }, FontFaceSetLoadEvent)); } running.add(face); };
@@ -89,7 +89,7 @@ const facesFor = (font, text, all) => {
   return found === "" ? [] : found.split(" ").map((n) => byNumber.get(+n));
 };
 class FontFaceSet extends EventTarget {
-  get size() { return everything().length; } get status() { return running.size > 0 ? "loading" : "loaded"; } get ready() { if (ready === undefined) { waiting(); host.indexStyles(); settleReady(); } return ready.promise; }
+  get size() { return everything().length; } get status() { return running.size > 0 ? "loading" : "loaded"; } /* What a page has just added may need a file too, and then there is a new promise. */ get ready() { if (ready === undefined) waiting(); else if (isReady) { host.indexStyles(); if (byNumber.size > 0) { host.pageSize(); startMissing(); } } settleReady(); return ready.promise; }
   add(face) { if (!FACE.has(face)) throw new TypeError("Failed to execute 'add' on 'FontFaceSet': parameter 1 is not of type 'FontFace'."); const a = FACE.get(face); if (a.fromSheet) throw fault("InvalidModificationError", "Failed to execute 'add' on 'FontFaceSet': Cannot add a CSS-connected FontFace."); SET.add(face); rename(face, unquoted(a.family)); return this; }
   delete(face) { if (!SET.delete(face)) return false; rename(face, ""); return true; } clear() { for (const f of [...SET]) this.delete(f); } has(face) { return everything().includes(face); }
   forEach(f, self = undefined) { for (const face of everything()) f.call(self, face, face, this); } values() { return everything().values(); } keys() { return this.values(); } * entries() { for (const f of everything()) yield [f, f]; }

@@ -71,7 +71,7 @@ const accept = (name, value) => {
   if (name === "container-type") return /^(normal|scroll-state|(inline-size|size)(\s+scroll-state)?|scroll-state\s+(inline-size|size))$/i.test(value) ? value.toLowerCase() : null;
   if (name === "container-name") return /^none$/i.test(value) ? "none" : split(value).every((x) => /^-?[a-z_\u0080-\uffff\\-][^\s()"',]*$/i.test(x) && !/^(none|and|or|not|default|inherit|initial|unset|revert|revert-layer)$/i.test(x)) ? value.replace(/\s+/g, " ") : null;
   if (name === "visibility") return /^(visible|hidden|collapse)$/i.test(value) ? value.toLowerCase() : null;
-  if (LENGTHS.has(name)) { if (FUNCTION.test(value)) return value; if (/^[a-z-]+$/i.test(value)) return value.toLowerCase(); const m = IS_LENGTH.exec(value); if (m === null || (m[2] === undefined && +m[1] !== 0)) return null; if (/^-/.test(value) && !/^(margin|top|right|bottom|left)/.test(name)) return null; const n = String(+value.slice(0, value.length - (m[2] ?? "").length)); return n + (m[2] === undefined ? "px" : m[2].toLowerCase()); }
+  if (LENGTHS.has(name)) { if (FUNCTION.test(value)) return value; if (/^[a-z-]+$/i.test(value)) return /^-moz-/i.test(value) ? null : value.toLowerCase(); const m = IS_LENGTH.exec(value); if (m === null || (m[2] === undefined && +m[1] !== 0)) return null; if (/^-/.test(value) && !/^(margin|top|right|bottom|left)/.test(name)) return null; const n = String(+value.slice(0, value.length - (m[2] ?? "").length)); return n + (m[2] === undefined ? "px" : m[2].toLowerCase()); }
   return value;
 };
 /** What a shorthand with parts of different kinds sets. */
@@ -510,7 +510,7 @@ const isWhole = (e) => host.space(e) !== 0 ? host.name(e) === "svg" : /^(img|inp
 const computedValue = (e, name, pseudo) => {
   if (!host.isConnected(e)) return "";
   if (name.startsWith("--")) return custom(e, name);
-  if (pseudo) { index(host.rootOf(e)); const v = settled(host.styleValue, e, name, pseudo); if (name === "font-size" && v?.endsWith("px")) return +parseFloat(v).toFixed(4) + "px"; if (v !== undefined && name.endsWith("color") && !v.includes("(")) return /^(currentcolor)?$/i.test(v) ? computedValue(e, "color", name === "color" ? "" : pseudo) : colorOf(v) ?? v; return v ?? (name === "display" ? "inline" : name === "content" ? "none" : host.isInherited(name) ? computedValue(e, name, "") : host.initialOf(name)); }
+  if (pseudo) { index(host.rootOf(e)); const v = settled(host.styleValue, e, name, pseudo); if (name === "font-size" && v?.endsWith("px")) return +parseFloat(v).toFixed(4) + "px"; if (v !== undefined && name.endsWith("color") && !v.includes("(")) return /^(currentcolor)?$/i.test(v) ? computedValue(e, "color", name === "color" ? "" : pseudo) : colorOf(v) ?? v; return v ?? (name === "content" ? "none" : host.isInherited(name) ? computedValue(e, name, "") : host.initialOf(name)); }
   const box = BOXES[name] ?? PAIRS[name];
   if (box !== undefined) { const v = box.map((n) => computedValue(e, n, "")); return v.length === 4 ? shortBox(v) : v[0] === v[1] ? v[0] : v.join(" "); }
   const size = () => fontSize(e), show = (n) => +n.toFixed(4) + "px";

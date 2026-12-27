@@ -72,6 +72,10 @@ fn Layout.rule(mut l: Layout, doc: cyclops.dom.Document, parent: u64, look: Look
     if look.is_marked && l.marker(doc, parent) is .Some(mark) {
         r.line += mark.width
         r.run += mark.width
+        if mark.is_spaced() {
+            r.settle()
+            r.tail = 0.0
+        }
     }
     for c in doc.shown(parent) {
         if doc.nodes[c].kind == cyclops.dom.Kind.Text {

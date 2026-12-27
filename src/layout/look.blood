@@ -172,7 +172,7 @@ fn Styles.stays(s: Styles, doc: cyclops.dom.Document, node: u64, slot: u64) -> b
 fn Styles.has_mark_inside(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> bool {
     let (place, kind) = (s.words.id("list-style-position"), s.words.id("list-style-type"))
     let where_ = s.specified(doc, node, place)
-    s.is_word(where_, "inside") && s.specified(doc, node, kind) != V_NONE
+    s.is_word(where_, "inside") && (s.specified(doc, node, kind) != V_NONE || s.has_marks)
 }
 
 fn Styles.is_word(s: Styles, word: u32, part: str) -> bool { s.words.texts[word.to_u64()].contains(part) }
@@ -263,6 +263,8 @@ fn Styles.read_look(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> Look
     if is_folded(doc, node) { outer = .None }
     // An item of a flex or grid box is a block, even a `span`.
     if outer == Outer.Inline && natural.is_none() && space == cyclops.dom.Space.Html && s.is_item(doc, node) { outer = .Block }
+    // A button never flows like text, whatever a page says.
+    if outer == Outer.Inline && tag == "button" { outer = .InlineBlock }
     // The words of a picture that is missing stand on the line like one, as large as they are.
     let is_words = outer == Outer.Inline && s.shows_alt(doc, node)
     if is_words { outer = .InlineBlock }

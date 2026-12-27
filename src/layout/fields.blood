@@ -196,8 +196,9 @@ fn Layout.paint_photo(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, no
 
 // Lists
 
-/// What stands before a list entry: a dot (`kind` is disc, circle or square), or a text.
-struct Marker { kind: str, text: str, type: Type, face: u64, width: f64, color: u32 }
+/// What stands before a list entry: a dot (`kind` is disc, circle or square), or a text. `font` is its
+/// family, weight and style.
+struct Marker { kind: str, text: str, type: Type, face: u64, font: (u32, u32, u32), width: f64, color: u32 }
 
 /// What `::marker` says about a property, or else the entry itself. `table` is that of `Styles.pseudo_table`.
 fn Styles.marker_value(mut s: Styles, doc: cyclops.dom.Document, node: u64, table: u32, name: u32) -> u32 {
@@ -207,26 +208,37 @@ fn Styles.marker_value(mut s: Styles, doc: cyclops.dom.Document, node: u64, tabl
     if v == NONE || v == V_INHERIT || v == V_UNSET || v == V_REVERT || v == V_REVERT_LAYER { s.specified(doc, node, name) } else { v }
 }
 
+/// Whether it ends in a space: then the line may break behind it, and one more space there does not show.
+fn Marker.is_spaced(m: Marker) -> bool { m.text.is_empty() || m.text.ends_with(" ") }
+
+/// The `content` of `::marker`, `normal` if nobody says any.
+fn Styles.marker_content(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> str {
+    let table = if s.has_marks { s.pseudo_table(doc, node, "marker") } else { NONE }
+    if table == NONE { "normal" } else { s.words.text(s.marker_value(doc, node, table, P_CONTENT)) }
+}
+
 fn Layout.marker(mut l: Layout, doc: cyclops.dom.Document, node: u64) -> Option<Marker> {
     let look = l.look(doc, node)
-    let table = if l.styles.has_pseudo() { l.styles.pseudo_table(doc, node, "marker") } else { NONE }
+    let table = if l.styles.has_marks { l.styles.pseudo_table(doc, node, "marker") } else { NONE }
     let kind = l.word(doc, node, "list-style-type")
     let text = ""
-    let content = if table == NONE { "normal" } else { l.styles.words.text(l.styles.marker_value(doc, node, table, P_CONTENT)) }
+    let content = l.styles.marker_content(doc, node)
     if !(content is "normal" | "") {
         kind = ""
-        text = read_content(doc, node, content, []) ?? return .None
+        text = l.marks.lookup(node) ?? l.read_content(doc, node, content, []) ?? return .None
     } else if kind is "none" | "\"\"" { return .None } else if !(kind is "disc" | "circle" | "square") {
-        text = if kind.starts_with("\"") || kind.starts_with("'") { unquoted(kind) } else { "${numeral(place_in_list(doc, node), kind)}. " }
+        text = if kind.starts_with("\"") || kind.starts_with("'") { unquoted(kind) } else { "${numeral(l.place_in_list(doc, node), kind)}. " }
         kind = ""
     }
     let (type, face) = (look.type, l.face_of(doc, node))
     let color = P_COLOR
+    let font = (l.styles.specified(doc, node, P_FONT_FAMILY), l.styles.specified(doc, node, P_FONT_WEIGHT), l.styles.specified(doc, node, P_FONT_STYLE))
     if table != NONE {
         let (family, weight, style) = (l.styles.marker_value(doc, node, table, P_FONT_FAMILY), l.styles.marker_value(doc, node, table, P_FONT_WEIGHT), l.styles.marker_value(doc, node, table, P_FONT_STYLE))
         let size = if l.styles.merged_value(table, P_FONT_SIZE) == NONE { look.size } else { l.styles.size_from(doc, l.styles.marker_value(doc, node, table, P_FONT_SIZE), look.size) }
         let is_slanted = style == V_ITALIC || l.styles.is_word(style, "oblique")
         type = l.styles.named_type(l.styles.words.text(family), l.styles.words.text(weight), is_slanted, size)
+        font = (family, weight, style)
         type.spacing = look.type.spacing
         face = type.face.number() + (if is_slanted && !(type.face is .Page(_)) { 1u64 } else { 0 })
         color = l.styles.marker_value(doc, node, table, P_COLOR)
@@ -236,7 +248,7 @@ fn Layout.marker(mut l: Layout, doc: cyclops.dom.Document, node: u64) -> Option<
         let letters: Vec<u32> = [c for c: u32 in text.chars()]
         widths_of(mut l.styles.fonts, letters, type)
     } else { dot_in(type).0 + 1.0 + type.size }
-    .Some(Marker { kind, text, type, face, width, color })
+    .Some(Marker { kind, text, type, face, font, width, color })
 }
 
 /// How wide a dot in this type is, how high its lower edge stands, and how far left of the entry it is.
@@ -274,16 +286,18 @@ fn Layout.paint_marker(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, n
 
 fn whole(doc: cyclops.dom.Document, node: u64, name: str) -> Option<i64> { .Some(std.num.parse_i64((doc.attr(node, name) ?? "").trim().clone()) ?? return .None) }
 
-fn place_in_list(doc: cyclops.dom.Document, node: u64) -> i64 {
+fn Layout.place_in_list(mut l: Layout, doc: cyclops.dom.Document, node: u64) -> i64 {
+    if l.places.lookup(node) is .Some(n) { return n }
     let list = doc.above(node)
     if list == NIL { return 1 }
     let n = (whole(doc, list, "start") ?? 1) - 1
     for child in doc.children(list) {
         if doc.nodes[child].name != "li" || !doc.is_element(child) { continue }
         n = whole(doc, child, "value") ?? n + 1
-        if child == node { return n }
+        l.places.insert(child, n)
     }
-    n
+    // What is no `li` has the number behind the last one.
+    l.places.lookup(node) ?? n
 }
 
 /// A number as lists write it: `4`, `d`, `iv`.

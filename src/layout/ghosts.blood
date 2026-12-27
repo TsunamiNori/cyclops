@@ -29,13 +29,13 @@ fn Layout.raise_ghosts(mut l: Layout, mut doc: cyclops.dom.Document, node: u64) 
             l.is_counting = true
             continue
         }
-        let shown = read_content(doc, node, text, [])
+        let shown = l.read_content(doc, node, text, [])
         doc.set_ghost(node, is_after, shown)
     }
 }
 
 /// The text of `content: "a" attr(b)`. `None` if there is to be no box at all.
-fn read_content(doc: cyclops.dom.Document, node: u64, value: str, counters: Vec<Counter>) -> Option<str> {
+fn Layout.read_content(mut l: Layout, doc: cyclops.dom.Document, node: u64, value: str, counters: Vec<Counter>) -> Option<str> {
     if value is "none" | "normal" | "" | "initial" | "unset" | "inherit" { return .None }
     let out = ""
     for part in cyclops.css.split(value, ' ') {
@@ -45,7 +45,7 @@ fn read_content(doc: cyclops.dom.Document, node: u64, value: str, counters: Vec<
         if part == "/" { break }
         if src[0] is '"' | '\'' { out = "${out}${unquoted(part)}" } else if part.starts_with("attr(") && part.ends_with(")") {
             out = "${out}${doc.attr(node, part[5..part.len() - 1].trim().clone()) ?? ""}"
-        } else if part == "open-quote" { out = "${out}“" } else if part == "close-quote" { out = "${out}”" } else if part.starts_with("counter") && part.ends_with(")") { out = "${out}${numbered(doc, node, part, counters)}" }
+        } else if part == "open-quote" { out = "${out}“" } else if part == "close-quote" { out = "${out}”" } else if part.starts_with("counter") && part.ends_with(")") { out = "${out}${l.numbered(doc, node, part, counters)}" }
     }
     .Some(out)
 }
@@ -54,7 +54,7 @@ fn read_content(doc: cyclops.dom.Document, node: u64, value: str, counters: Vec<
 struct Counter { name: str, scope: u64, value: i64 }
 
 /// What `counter(a, lower-roman)` or `counters(a, ".")` says.
-fn numbered(doc: cyclops.dom.Document, node: u64, part: str, counters: Vec<Counter>) -> str {
+fn Layout.numbered(mut l: Layout, doc: cyclops.dom.Document, node: u64, part: str, counters: Vec<Counter>) -> str {
     let is_all = part.starts_with("counters(")
     let words = [w.trim().clone() for w in cyclops.css.split(part[(if is_all { 9 } else { 8 })..part.len() - 1], ',')]
     if words.is_empty() { return "" }
@@ -65,15 +65,20 @@ fn numbered(doc: cyclops.dom.Document, node: u64, part: str, counters: Vec<Count
     if found.is_empty() {
         let item = node
         while item != NIL && doc.nodes[item].name != "li" { item = doc.above(item) }
-        found.push(numeral(if words[0] == "list-item" && item != NIL { place_in_list(doc, item) } else { 0 }, kind))
+        found.push(numeral(if words[0] == "list-item" && item != NIL { l.place_in_list(doc, item) } else { 0 }, kind))
     }
     if is_all { std.text.join(found, if words.len() > 1 { unquoted(words[1]) } else { "" }) } else { found[found.len() - 1].clone() }
 }
 
 /// Walks through what is shown, counts, and writes the numbers into `::before` and `::after`.
 fn Layout.count(mut l: Layout, mut doc: cyclops.dom.Document, node: u64, mut counters: Vec<Counter>, depth: u64) {
-    if depth > 500 || l.look(doc, node).outer == Outer.None { return }
+    let look = l.look(doc, node)
+    if depth > 500 || look.outer == Outer.None { return }
     l.change_counters(doc, node, mut counters)
+    if look.display == V_LIST_ITEM && l.styles.counts_marks() {
+        let content = l.styles.marker_content(doc, node)
+        if content.contains("counter") && l.read_content(doc, node, content, counters) is .Some(text) { l.marks.insert(node, text) }
+    }
     let outside = counters.len()
     l.write_numbers(mut doc, node, false, mut counters)
     for child in doc.shown_children(node) { if doc.is_element(child) { l.count(mut doc, child, mut counters, depth + 1) } }
@@ -93,7 +98,7 @@ fn Layout.write_numbers(mut l: Layout, mut doc: cyclops.dom.Document, node: u64,
     } else if !doc.is_element(ghost) { doc.nodes[ghost].kind = .Element }
     let text = l.word(doc, ghost, "content")
     if l.look(doc, ghost).outer != Outer.None { l.change_counters(doc, ghost, mut counters) }
-    if text.contains("counter") || doc.nodes[ghost].first == NIL { doc.set_ghost(node, is_after, read_content(doc, node, text, counters)) }
+    if text.contains("counter") || doc.nodes[ghost].first == NIL { doc.set_ghost(node, is_after, l.read_content(doc, node, text, counters)) }
 }
 
 fn Layout.change_counters(mut l: Layout, doc: cyclops.dom.Document, node: u64, mut counters: Vec<Counter>) {

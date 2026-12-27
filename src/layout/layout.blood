@@ -174,6 +174,11 @@ pub struct Layout {
     edges: Map<u64, (u64, u64, bool)>
     /// Whether some `content` shows a counter.
     is_counting: bool
+    /// What list markers with a counter show, and the numbers of list entries, as far as that has come up in this run.
+    marks: Map<u64, str>
+    places: Map<u64, i64>
+    /// Where the letters shown of a text come from in it: the text asked about last, and in which run.
+    traced: (u64, u64, Vec<u64>)
     scroll: (f64, f64)
     /// Elements that a script scrolled.
     scrolled: Map<u64, (f64, f64)>
@@ -195,7 +200,7 @@ pub struct Layout {
 
 pub fn Layout.new() -> Layout {
     Layout {
-        styles: Styles.new(), placed: [], runs: 0, texts: [], spots: [], widths: [], gauges: Map.new(), floats: [], lines: (UNKNOWN, UNKNOWN), below: Map.new(), base_room: UNKNOWN, deep: 0, hanging: 0.0, escaped: false, base: UNKNOWN, first: UNKNOWN, has_fixed: false, sticky: [], stuck: Map.new(), dotted: [], edges: Map.new(), is_counting: false, scroll: (0.0, 0.0)
+        styles: Styles.new(), placed: [], runs: 0, texts: [], spots: [], widths: [], gauges: Map.new(), floats: [], lines: (UNKNOWN, UNKNOWN), below: Map.new(), base_room: UNKNOWN, deep: 0, hanging: 0.0, escaped: false, base: UNKNOWN, first: UNKNOWN, has_fixed: false, sticky: [], stuck: Map.new(), dotted: [], edges: Map.new(), is_counting: false, marks: Map.new(), places: Map.new(), traced: (NIL, 0, []), scroll: (0.0, 0.0)
         scrolled: Map.new(), photos: Map.new(), shown_photos: Map.new(), is_bare: false, is_heard: false, said: [], boxed: [], stamp: (NIL, 0, 0)
     }
 }
@@ -254,11 +259,13 @@ fn Layout.run_once(mut l: Layout, mut doc: cyclops.dom.Document) -> bool {
     l.dotted = []
     l.below = Map.new()
     l.is_counting = false
+    l.marks = Map.new()
+    l.places = Map.new()
     l.gauges = Map.new()
     l.boxed = []
     if root != NIL {
         l.prepare(mut doc, root)
-        if l.is_counting { l.count(mut doc, root, mut [], 0) }
+        if l.is_counting || l.styles.counts_marks() { l.count(mut doc, root, mut [], 0) }
         if !l.styles.needs.is_empty() { return false }
         while l.placed.len() < doc.nodes.len() { l.placed.push(NOTHING) }
         while l.texts.len() < doc.nodes.len() { l.texts.push((0, 0)) }
@@ -820,8 +827,6 @@ fn Layout.keeps_floats(mut l: Layout, doc: cyclops.dom.Document, e: u64, shrinks
     shrinks || look.clips || look.inner != Inner.Flow || look.natural.is_some() || look.lines > 0 || look.outer == Outer.InlineBlock || look.display == V_TABLE_CELL || l.styles.is_word(look.display, "flow-root") || doc.above(e) == NIL || l.look(doc, doc.above(e)).inner != Inner.Flow || l.holds_size(doc, e) != BoxKind.None
 }
 
-/// Ends a line. Now that its height is known, everything on it goes to its place, and to where
-/// `text-align` wants it.
 /// Ends the line because what comes next does not fit. Then the spaces before that hang over. Those that
 /// are kept still count as letters of the line, without a width.
 fn Layout.wrap(mut l: Layout, doc: cyclops.dom.Document, mut f: Flow) {
@@ -831,6 +836,8 @@ fn Layout.wrap(mut l: Layout, doc: cyclops.dom.Document, mut f: Flow) {
     l.close(doc, mut f)
 }
 
+/// Ends a line. Now that its height is known, everything on it goes to its place, and to where
+/// `text-align` wants it.
 fn Layout.close(mut l: Layout, doc: cyclops.dom.Document, mut f: Flow) {
     if !f.has_line { return }
     // The space at the end of a line hangs over, and of those that are kept what does not fit.
@@ -933,6 +940,7 @@ fn Layout.inline(mut l: Layout, doc: cyclops.dom.Document, parent: u64, look: Lo
         l.texts[parent] = (l.runs, i)
         f.moves.push(Piece { what: .Spot(i, 0), up, hangs: .Line })
         f.used += mark.width
+        f.is_spaced = mark.is_spaced()
     }
     for c in doc.shown(parent) {
         if doc.nodes[c].kind == cyclops.dom.Kind.Text {
@@ -1434,8 +1442,8 @@ pub fn Layout.spots_of(mut l: Layout, doc: cyclops.dom.Document, node: u64) -> V
     if spots.is_empty() || doc.is_element(node) { return spots }
     let look = l.look(doc, doc.above(node))
     if look.keeps_space { return spots }
-    let from = origins(doc.nodes[node].text, look.keeps_lines)
-    [Spot { x: s.x, y: s.y, width: s.width, height: s.height, at: from[s.at], len: from[s.at + s.len - 1] + 1 - from[s.at] } for s in spots]
+    if l.traced.0 != node || l.traced.1 != l.runs { l.traced = (node, l.runs, origins(doc.nodes[node].text, look.keeps_lines)) }
+    [Spot { x: s.x, y: s.y, width: s.width, height: s.height, at: l.traced.2[s.at], len: l.traced.2[s.at + s.len - 1] + 1 - l.traced.2[s.at] } for s in spots]
 }
 
 /// How wide or high an element is without its padding and border.

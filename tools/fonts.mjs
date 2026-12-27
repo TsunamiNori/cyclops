@@ -25,7 +25,7 @@ const page = `<!doctype html><style>
   <div id=h style="font-family: Broken, Two">A</div>`;
 const server = createServer((q, r) => {
   const name = q.url.slice(1); asked.push(name);
-  if (name === "") { r.setHeader("content-type", "text/html"); r.end("<p>x"); } else if (name === "ready" || name === "measured") { r.setHeader("content-type", "text/html"); r.end(`<!doctype html><style>${face("Slow", "plain.ttf?slow")} span { font: 100px Slow, monospace }</style><span id=a>A</span>${name === "ready" ? `<script>document.fonts.ready.then(() => { document.title = state + " " + a.getBoundingClientRect().width + " " + [...document.fonts][0].status + " " + document.fonts.status; }); const state = document.readyState;</script>` : ""}`); } else if (name === "page") { r.setHeader("content-type", "text/html"); r.setHeader("content-encoding", "br"); r.end(brotliCompressSync(page)); } else if (name === "words.txt") r.end("no font at all");
+  if (name === "") { r.setHeader("content-type", "text/html"); r.end("<p>x"); } else if (name === "early") { r.setHeader("content-type", "text/html"); r.end(`<!doctype html><script>document.fonts.ready.then(() => { document.title = "ready " + a.getBoundingClientRect().width + " " + document.querySelector("b").getBoundingClientRect().x; });</script><style>${face("Slow", "plain.ttf?slow")} span { font: 100px Slow, monospace } ${face("Mark", "plain.ttf?slow2")} li::marker { font: 100px Mark; content: "A" }</style><span id=a>A</span><ul style="margin:0;padding:0;list-style-position:inside"><li><b>A</b></ul>`); } else if (name === "ready" || name === "measured") { r.setHeader("content-type", "text/html"); r.end(`<!doctype html><style>${face("Slow", "plain.ttf?slow")} span { font: 100px Slow, monospace }</style><span id=a>A</span>${name === "ready" ? `<script>document.fonts.ready.then(() => { document.title = state + " " + a.getBoundingClientRect().width + " " + [...document.fonts][0].status + " " + document.fonts.status; }); const state = document.readyState;</script>` : ""}`); } else if (name === "page") { r.setHeader("content-type", "text/html"); r.setHeader("content-encoding", "br"); r.end(brotliCompressSync(page)); } else if (name === "words.txt") r.end("no font at all");
   else if (files.includes(name.split("?")[0])) setTimeout(() => r.end(readFileSync(new URL(name.split("?")[0], folder))), name.endsWith("?slow") ? 200 : 0); else { r.statusCode = 404; r.end("gone"); }
 }).listen(0, "127.0.0.1");
 await new Promise((d) => server.on("listening", d));
@@ -44,11 +44,12 @@ await test("a script loads what it names", async () => {
 });
 await test("fonts.ready waits for the page and what its text needs, and measuring brings that too", async () => {
   const q = await open("ready"); await until(() => q.run("document.title !== ''"), "ready"); same(await q.run("document.title"), "loading 70 loaded loaded", "when it is ready");
+  const e = await open("early"); await until(() => e.run("document.title !== ''"), "ready"); same(await e.run("document.title"), "ready 70 78", "asked before the style sheet, and in a list marker");
   const m = await open("measured"); same(await wide(m, "a") === 70, false, "at first"); await until(async () => await wide(m, "a") === 70, "the font");
   same(await (await open("")).run("document.fonts.ready.then((f) => f === document.fonts)"), true, "a page without fonts");
 });
 await test("a picture brings what it shows, and no more", async () => {
-  await p.send("Page.captureScreenshot"); const names = asked.filter((n) => !/slow|ready|measured|page|^$/.test(n)).sort();
+  await p.send("Page.captureScreenshot"); const names = asked.filter((n) => !/slow|ready|early|measured|page|^$/.test(n)).sort();
   same(names, ["gone.woff2", "plain.ttf", "plain.woff2", "postscript.otf", "postscript.woff2", "variable.woff2", "words.txt"], "asked for");
   same([await wide(p, "a"), await wide(p, "b"), await wide(p, "c"), await wide(p, "f")], [130, 50, 90, 90], "widths of AV, fi, a bold A and one from the last source");
 });

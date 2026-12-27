@@ -390,10 +390,21 @@ const insertText = (e, text) => {
 };
 // What typing does to the elements that can be edited. The markup is what Chrome makes of it.
 
-const isBlockIn = (n) => host.kind(n) === 1 && !/^(inline|contents|ruby|none)/.test(host.displayOf(n));
+const isBlockIn = (n) => host.kind(n) === 1 && host.isBlockBox(n);
 /** The block that a node of `box` is in, `box` itself if there is none in between. */
 const blockIn = (box, n) => { while (n !== box && !isBlockIn(n)) n = n.parentNode; return n; };
 const isBr = (n) => n != null && isHtml(n, "br"), showsNothing = (e) => e.textContent === "" && e.querySelector("img, input, canvas, svg, video, hr, br, [contenteditable=false]") === null;
+/** Whether there is nothing but a line for the caret in it. */
+const isBlank = (e) => e.textContent === "" && e.querySelector("img, input, canvas, svg, video, hr, [contenteditable=false]") === null;
+/** The cell of a table that a node is in. Keys never make one of two. */
+const cellOf = (box, n) => { for (; n !== box; n = n.parentNode) if (isHtml(n, "td", "th", "caption")) return n; return box; };
+/** The letter beside a text in its line, "" at an end of the line. */
+const beside = (box, n, by) => { for (; ;) { let m = by > 0 ? n.nextSibling : n.previousSibling; if (m === null) { n = n.parentNode; if (n === box || isBlockIn(n)) return ""; continue; } if (host.kind(m) === 1 && (isBlockIn(m) || isBr(m))) return ""; while (m.firstChild !== null) m = by > 0 ? m.firstChild : m.lastChild; if (host.kind(m) === 3 && m.data !== "") return by > 0 ? m.data[0] : m.data.at(-1); if (host.kind(m) === 1 && !isBlank(m)) return "x"; n = m; } };
+/** A space at a place where it would not show is made one that does. */
+const keepSpaces = (box, n, i) => {
+  if (n === null || host.kind(n) !== 3 || !host.collapses(n)) return; const isSpace = (c) => /^[ \t\n\r\f]$/.test(c), next = n.data[i] ?? beside(box, n, 1);
+  if (i > 0 && isSpace(n.data[i - 1]) && (next === "" || isSpace(next))) n.replaceData(i - 1, 1, "\u00a0"); if (i < n.data.length && isSpace(n.data[i]) && i === 0 && beside(box, n, -1) === "") n.replaceData(0, 1, "\u00a0");
+};
 /** A block that shows nothing has no line for the caret. */
 const giveLine = (e) => { if (showsNothing(e)) { let n = e; while (n.firstElementChild !== null) n = n.firstElementChild; n.append(document.createElement("br")); } };
 const startIn = (n) => { while (host.kind(n) === 1 && n.firstChild !== null && !isBr(n.firstChild)) n = n.firstChild; return [n, 0]; };
@@ -407,7 +418,7 @@ const cutAt = (top, n, i) => {
 };
 /** Removes what is selected. Of two blocks what is left becomes one. */
 const takeOut = (box, s) => {
-  const r = s.getRangeAt(0), a = blockIn(box, r.startContainer), b = blockIn(box, r.endContainer), tail = a === b ? null : document.createRange(); if (tail !== null) { tail.setStart(r.endContainer, r.endOffset); tail.collapse(true); }
+  const r = s.getRangeAt(0), a = blockIn(box, r.startContainer), b = blockIn(box, r.endContainer), tail = a === b || cellOf(box, a) !== cellOf(box, b) ? null : document.createRange(); if (tail !== null) { tail.setStart(r.endContainer, r.endOffset); tail.collapse(true); }
   let [n, i] = [r.startContainer, r.startOffset]; r.deleteContents(); if (!box.contains(n)) [n, i] = [r.startContainer, r.startOffset];
   if (tail !== null && b.isConnected && a.isConnected) {
     const first = cutAt(b, tail.startContainer, tail.startOffset), rest = b === box || b.contains(a) ? restOfLine(first) : [...b.childNodes].slice(first === null ? b.childNodes.length : [...b.childNodes].indexOf(first));
@@ -416,14 +427,15 @@ const takeOut = (box, s) => {
     for (let e = b; e !== box && !e.contains(a) && showsNothing(e);) { const up = e.parentNode; e.remove(); e = up; }
   }
   if (host.kind(n) === 3 && n.data === "") { const p = n.parentNode; i = [...p.childNodes].indexOf(n); n.remove(); n = p; }
-  const block = blockIn(box, n); giveLine(block); s.collapse(n, Math.min(i, host.kind(n) === 3 ? n.data.length : n.childNodes.length));
+  const block = blockIn(box, n); giveLine(block); keepSpaces(box, n, i); s.collapse(n, Math.min(i, host.kind(n) === 3 ? n.data.length : n.childNodes.length));
 };
 const putText = (box, s, text) => {
   let [n, i] = [s.focusNode, s.focusOffset]; if (host.kind(n) !== 3) { const stops = host.stopsIn(box); [n, i] = stops.placeOf(stops.numberOf(n, i)); }
   if (host.kind(n) !== 3) { const next = n.childNodes[i] ?? null, t = document.createTextNode(""); n.insertBefore(t, next); if (isBr(next) && next.nextSibling === null) next.remove(); n = t; i = 0; }
   // A space that would not show is one that does not break, until something comes behind it.
-  const collapses = !/^(pre|break)/.test(window.getComputedStyle(n.parentElement).whiteSpace); if (collapses && text === " " && (i === 0 || /\s/.test(n.data[i - 1]) || i === n.data.length || n.data[i] === " ")) text = "\u00a0";
+  const collapses = host.collapses(n); if (collapses && text === " " && (i === 0 || /\s/.test(n.data[i - 1]) || i === n.data.length || n.data[i] === " ")) text = "\u00a0";
   else if (collapses && i > 1 && n.data[i - 1] === "\u00a0" && /\S/.test(n.data[i - 2]) && /^\S/.test(text)) n.replaceData(i - 1, 1, " ");
+  if (collapses && n.data[i] === "\u00a0" && /\S$/.test(text) && /^[^\s]/.test(n.data.slice(i + 1))) n.replaceData(i, 1, " ");
   n.insertData(i, text); s.collapse(n, i + text.length);
 };
 const breakLine = (box, s) => {
@@ -431,12 +443,23 @@ const breakLine = (box, s) => {
   let last = br; while (last.nextSibling === null && last.parentNode !== box && !isBlockIn(last.parentNode)) last = last.parentNode; if (last.nextSibling === null || isBlockIn(last.nextSibling)) br.after(document.createElement("br"));
   s.collapse(br.parentNode, [...br.parentNode.childNodes].indexOf(br) + 1);
 };
+/** An empty entry at the end of what was written in a list: writing goes on behind the list. */
+const leaveList = (entry) => {
+  const list = entry.parentNode, outer = list.parentNode, isInner = isHtml(outer, "li"), next = document.createElement(isInner ? "li" : "div"), rest = list.cloneNode(false); rest.removeAttribute("id");
+  while (entry.nextSibling !== null) rest.append(entry.nextSibling); (isInner ? outer : list).after(next); entry.remove(); if (rest.firstElementChild !== null) if (isInner) next.append(rest); else next.after(rest); if (list.firstElementChild === null) list.remove(); return next;
+};
 const splitBlock = (box, s) => {
-  const block = blockIn(box, s.focusNode), first = cutAt(block, s.focusNode, s.focusOffset); let next;
+  const block = blockIn(box, s.focusNode); if (block !== box && isHtml(block, "td", "th", "caption", "pre")) return breakLine(box, s);
+  if (block !== box && isHtml(block, "li") && isBlank(block) && isHtml(block.parentNode, "ul", "ol") && block.parentNode !== box) { const next = leaveList(block); if (isBlank(next)) giveLine(next); else next.prepend(document.createElement("br")); s.collapse(next, 0); return; }
+  // At the end of bold text the next block goes on in bold. A link ends.
+  const styles = []; for (let n = s.focusNode; n !== block; n = n.parentNode) if (host.kind(n) === 1 && !isHtml(n, "a")) styles.push(n);
+  const first = cutAt(block, s.focusNode, s.focusOffset); let next;
   if (block === box) {
     const rest = restOfLine(first), before = first === null ? box.lastChild : first.previousSibling, mark = document.createComment(""); if (first === null) box.append(mark); else first.before(mark); next = document.createElement("div"); mark.replaceWith(next); if (isBr(rest.at(-1)) && rest.length > 1) rest.pop().remove(); next.append(...rest);
     if (before === null || isBlockIn(before) || isBr(before)) { const empty = document.createElement("div"); next.before(empty); giveLine(empty); }
   } else { next = block.cloneNode(false); next.removeAttribute("id"); while (first !== null && block.lastChild !== first) next.prepend(block.lastChild); if (first !== null) next.prepend(first); if (/^h[1-6]$/.test(host.name(block)) && showsNothing(next)) next = document.createElement("div"); block.after(next); giveLine(block); }
+  if (first === null && showsNothing(next)) next.append(...styles.reduce((inside, e) => { const copy = e.cloneNode(false); copy.removeAttribute("id"); copy.append(...inside); return [copy]; }, []));
+  const end = (n) => { while (n.lastChild !== null) n = n.lastChild; return n; }, before = next.previousSibling; if (before !== null) keepSpaces(box, end(before), end(before).length); keepSpaces(box, startIn(next)[0], 0);
   giveLine(next); s.collapse(...startIn(next));
 };
 /** The selection, inside an editable element. */
@@ -444,7 +467,7 @@ const place = (box) => { const s = window.getSelection(); if (s.rangeCount === 0
 const erase = (e, by) => {
   if (isField(e)) { let [a, b] = spanOf(e); if (a === b) { if (by < 0) a = Math.max(0, a - 1); else b = Math.min(textOf(e).length, b + 1); } edit(e, a, b, "", by < 0 ? "deleteContentBackward" : "deleteContentForward"); return; }
   const box = isEditable(e); if (box === null) return; const type = by < 0 ? "deleteContentBackward" : "deleteContentForward"; if (!announce(e, "beforeinput", type, null)) return;
-  const s = place(box); if (s.isCollapsed) host.moveCaret(s, true, by, "character"); if (!s.isCollapsed) takeOut(box, s); announce(e, "input", type, null);
+  const s = place(box); if (s.isCollapsed) { host.moveCaret(s, true, by, "character"); if (cellOf(box, s.anchorNode) !== cellOf(box, s.focusNode)) s.collapse(s.anchorNode, s.anchorOffset); } if (!s.isCollapsed) takeOut(box, s); announce(e, "input", type, null);
 };
 const enter = (e, init) => {
   if (isHtml(e, "textarea")) { const [a, b] = spanOf(e); edit(e, a, b, "\n", "insertLineBreak"); return; }
