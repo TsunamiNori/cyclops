@@ -42,6 +42,12 @@ test "letters that are not allowed on the wire" {
     assert parse("http://h/a/../ạ/./b?x/../y")?.path == "/%E1%BA%A1/b?x/../y"
 }
 
+test "marks that are escaped in one part and not in another" {
+    let u = parse("http://h/\"<>`{}^|~?\"<>`{}^|#\"<>`{}^|")?
+    assert u.path == "/%22%3C%3E%60%7B%7D%5E|~?%22%3C%3E`{}^|"
+    assert u.fragment == "#%22%3C%3E%60{}^|"
+}
+
 test "fragments" {
     let u = parse("http://h/a?q#mục/1")?
     assert u.fragment == "#m%E1%BB%A5c/1" && u.to_text() == "http://h/a?q"

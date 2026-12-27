@@ -64,13 +64,17 @@ priv fn split(text: str) -> (str, str) {
     (escape(text[0..hash]), if fragment == "#" { "" } else { fragment })
 }
 
-/// Spaces and letters beyond ASCII are not allowed on the wire.
+/// Spaces, letters beyond ASCII and a few marks are not allowed on the wire.
 priv fn escape(text: str) -> str {
     let out = ""
     let from: u64 = 0
+    // What may stand unescaped differs: a path keeps the fewest marks, a query the most.
+    let part: u8 = '/'
     for i in 0..text.len() {
         let c = text.byte(i)
-        if c > 32 && c < 127 { continue }
+        if c == '#' || c == '?' && part == '/' { part = c }
+        let is_mark = c is '"' | '<' | '>' || c == '`' && part != '?' || part == '/' && c is '{' | '}' | '^'
+        if c > 32 && c < 127 && !is_mark { continue }
         // A letter has several bytes, and between them a text cannot be cut.
         if from < i { out.push(text[from..i]) }
         out.push("%")
