@@ -1,6 +1,6 @@
 # Roadmap
 
-What is missing, roughly in the order it will be done. Numbers are from 2026-12-25 and 26.
+What is missing, roughly in the order it will be done. Numbers are from 2026-12-25 to 27.
 
 The browser is built like an operating system: first what isolates and schedules, then what draws, then the long tail. A tab that hangs hurts more than a rare feature that is missing.
 
@@ -16,11 +16,12 @@ In this order, what comes first counts most:
 ## Next
 
 1. **Easy to try.** One line installs it now. `cyclops mcp` lets an agent open, read, click and look at a page without a library in between, and a [skill](../skills/cyclops/SKILL.md) says when to use what. A [Dockerfile](../packaging/Dockerfile) and a script that makes the packages for Homebrew and npm are here, and nothing is published there yet. [Lightpanda](https://github.com/lightpanda-io/browser) has shown how much this counts.
-2. **The shared tests for CSS.** Those for encodings pass almost completely. Of `dom` 96% pass. Conditions such as those of `@supports` are read properly now; of the twelve folders of CSS that were looked at, 42% pass. Next there are keyword sizes such as `stretch`, `subgrid`, the static position in flex boxes, and animating more values.
-3. **The rest of painting.** Screenshots and canvases work. Missing are AVIF images, `::marker`, `all`, the text in SVG files, and in a PDF the letters as shapes and named pages.
+2. **The shared tests for CSS.** Those for encodings pass almost completely. Of `dom` 96% pass. Conditions such as those of `@supports` are read properly now; keyword sizes such as `stretch` and `max-content`, `all`, `revert-layer` and spaces that are kept at the end of a line work since. Of the tests for cascade, lists and sizes 44% pass (38% before that); with nine more folders of CSS (flexbox, fonts, grid, position, pseudo, tables, text, values and cssom-view) it is 36%. Next there are `subgrid`, the static position in flex boxes, animating more values, and choosing a font by `font-stretch`.
+3. **The rest of painting.** Screenshots and canvases work. Missing are AVIF images, the text in SVG files, and in a PDF the letters as shapes and named pages.
 4. **Layout of what changed.** Every change lays the whole page out again. It was the first suspect for the slow app of the [benchmarks](benchmarks.md), but measured, most of that was `children[i]` counting from the start after every change, which is mended. So measure first what a page loses here.
 5. **Smaller pages.** Lightpanda holds ten large pages in about half the memory. Of the 9 MB that one more large page takes here, 4 are there before it has any content: every tab has a V8 of its own, so that one that hangs or runs out of memory does not take the others along. Lightpanda has one for all pages of a client. Scripts that touch every element take 2.6 MB, the tree 2.1, styles 0.2. Tabs of the same site could share a V8 if somebody asks for it. This waits for a page that needs it.
-6. **A debugger.** V8 has one, and `Debugger` is what is missing of the protocol for it.
+6. **Editors.** Keys move the caret, split and join paragraphs, and stay inside a cell or a list as they do in Chrome; `tools/keys.mjs` holds what Chrome does. Missing are `execCommand` and the keys for bold and italics, undo, and the way Chrome takes a nested list apart. Every key looks at the whole editor, 30 ms in one with 1,500 paragraphs.
+7. **A debugger.** V8 has one, and `Debugger` is what is missing of the protocol for it.
 
 ## Later
 
