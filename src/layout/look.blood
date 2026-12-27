@@ -79,6 +79,8 @@ struct Look {
     centers: Option<Align>
     indent: u32
     white_space: u32
+    /// Whether a list marker stands in the first line.
+    is_marked: bool
     keeps_space: bool
     /// Whether a new line in the text begins one on the page, and whether every space takes room and may end a line.
     keeps_lines: bool
@@ -165,6 +167,12 @@ fn Styles.stays(s: Styles, doc: cyclops.dom.Document, node: u64, slot: u64) -> b
     // The words of `alt` are the `::before` of a picture.
     if holder is "details" | "img" { return false }
     !(holder is "body" | "td" | "th") || (!doc.is_quirky && doc.otherwise.len() == 0)
+}
+
+fn Styles.has_mark_inside(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> bool {
+    let (place, kind) = (s.words.id("list-style-position"), s.words.id("list-style-type"))
+    let where_ = s.specified(doc, node, place)
+    s.is_word(where_, "inside") && s.specified(doc, node, kind) != V_NONE
 }
 
 fn Styles.is_word(s: Styles, word: u32, part: str) -> bool { s.words.texts[word.to_u64()].contains(part) }
@@ -298,7 +306,7 @@ fn Styles.read_look(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> Look
         row_gap: s.specified(doc, node, P_ROW_GAP), column_gap: s.specified(doc, node, P_COLUMN_GAP)
         text_align: if text_align.contains("center") { .Center } else if text_align is "right" | "end" | "-webkit-right" { .End } else { .Start }
         centers: match text_align { "-webkit-center" => .Some(.Center), "-webkit-right" => .Some(.End), _ => .None }, indent: s.specified(doc, node, P_TEXT_INDENT), breaks, lines
-        white_space, keeps_space: white is "pre" | "pre-wrap" | "break-spaces", keeps_lines: white is "pre" | "pre-wrap" | "pre-line" | "break-spaces", breaks_spaces: white == "break-spaces", never_wraps: white is "nowrap" | "pre", line_height
+        white_space, is_marked: display == V_LIST_ITEM && s.has_mark_inside(doc, node), keeps_space: white is "pre" | "pre-wrap" | "break-spaces", keeps_lines: white is "pre" | "pre-wrap" | "pre-line" | "break-spaces", breaks_spaces: white == "break-spaces", never_wraps: white is "nowrap" | "pre", line_height
         natural, is_fluid: space == cyclops.dom.Space.Svg && natural.is_some() && is_known(ratio) && doc.has_attr(node, "viewBox") && !s.has_length(doc, node, "width") && !s.has_length(doc, node, "height")
         is_picture: natural.is_some() && !is_field(tag) && !is_stiff, is_stiff, ratio, floor: UNKNOWN, ceiling: UNKNOWN
     }

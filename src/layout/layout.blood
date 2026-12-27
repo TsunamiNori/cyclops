@@ -275,15 +275,13 @@ fn Layout.run_once(mut l: Layout, mut doc: cyclops.dom.Document) -> bool {
 
 /// Finds the rules of everything first, so that all missing declarations are asked for at once.
 fn Layout.prepare(mut l: Layout, mut doc: cyclops.dom.Document, root: u64) {
-    let has_pseudo = l.styles.has_pseudo()
-    let has_ghosts = has_pseudo || l.styles.has_broken || doc.has_ghosts() || doc.first_by_tag("q").is_some()
+    let has_ghosts = l.styles.has_pseudo() || l.styles.has_broken || doc.has_ghosts() || doc.first_by_tag("q").is_some()
     let at = root
     while at != NIL {
         if doc.nodes[at].kind == cyclops.dom.Kind.Element {
             let _ = l.styles.merged_of(doc, at)
             if l.styles.has_containers && l.styles.box_kind(doc, at) != BoxKind.None { l.boxed.push(at) }
             if has_ghosts { l.raise_ghosts(mut doc, at) }
-            if has_pseudo && l.look(doc, at).display == V_LIST_ITEM { let _ = l.marker(doc, at) }
         }
         at = doc.after_all(at, root)
     }
@@ -923,7 +921,7 @@ fn Layout.stand(mut l: Layout, doc: cyclops.dom.Document, c: u64, its: Look, aro
 }
 
 fn Layout.inline(mut l: Layout, doc: cyclops.dom.Document, parent: u64, look: Look, mut f: Flow, mut later: Vec<(u64, f64, f64)>) {
-    if l.marker_inside(doc, parent, look) is .Some(mark) {
+    if look.is_marked && l.marker(doc, parent) is .Some(mark) {
         let up = baseline(mark.type, look.line_height)
         f.open(up, look.line_height - up)
         let i = l.spots.len()
@@ -1136,13 +1134,13 @@ fn joined(a: f64, b: f64) -> f64 { std.f64.max(std.f64.max(a, b), 0.0) + std.f64
 /// The margin above a block. That of its first child falls together with it if nothing is between.
 fn Layout.margin_above(mut l: Layout, doc: cyclops.dom.Document, e: u64, look: Look, room: f64, depth: u64) -> f64 {
     let own = either(l.len(doc, look.margin.0, room, look.size), 0.0)
-    if depth > 30 || look.border.top > 0.0 || either(l.len(doc, look.padding.0, room, look.size), 0.0) > 0.0 { return own }
+    if depth > 30 || look.is_marked || look.border.top > 0.0 || either(l.len(doc, look.padding.0, room, look.size), 0.0) > 0.0 { return own }
     if l.first_margin(doc, e, room, depth) is .Some(inner) { joined(own, inner) } else { own }
 }
 
 /// The margin above the first block in `e`, if nothing stands before it.
 fn Layout.first_margin(mut l: Layout, doc: cyclops.dom.Document, e: u64, room: f64, depth: u64) -> Option<f64> {
-    if depth > 30 || l.marker_inside(doc, e, l.look(doc, e)).is_some() { return .None }
+    if depth > 30 { return .None }
     for c in doc.shown(e) {
         if doc.nodes[c].kind == cyclops.dom.Kind.Text {
             if doc.nodes[c].text.trim().is_empty() { continue }

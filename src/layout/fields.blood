@@ -246,11 +246,6 @@ fn dot_in(type: Type) -> (f64, f64, f64) {
     (std.f64.floor((part + 1.0) / 2.0), ascent - std.f64.floor(3.0 * (ascent - part) / 2.0), part + 7.0)
 }
 
-/// The marker of an entry where it stands in the first line, as `list-style-position: inside` wants it.
-fn Layout.marker_inside(mut l: Layout, doc: cyclops.dom.Document, node: u64, look: Look) -> Option<Marker> {
-    if look.display == V_LIST_ITEM && l.word(doc, node, "list-style-position") == "inside" { l.marker(doc, node) } else { .None }
-}
-
 /// The dot or the number of a list entry.
 fn Layout.paint_marker(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node: u64) {
     let .Some(mark) = l.marker(doc, node) else { return }
