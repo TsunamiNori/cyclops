@@ -76,9 +76,9 @@ pub struct Styles {
     /// Goes up when an index changes.
     generation: u64
     blocks: Vec<Block>
-    /// The layer of every rule, and whether anything says `revert-layer`, for which that counts.
+    /// The layer of every rule, and whether anything says `revert` or `revert-layer`, for which that counts.
     layers: Vec<u32>
-    reverts_layers: bool
+    reverts: bool
     /// Whether a rule is about `::marker`, and whether some `content` names a counter.
     has_marks: bool
     has_counters: bool
@@ -133,7 +133,7 @@ pub struct Styles {
 
 pub fn Styles.new() -> Styles {
     Styles {
-        words: Words.new(), indexes: [], roots: Map.new(), generation: 1, blocks: [], layers: [], reverts_layers: false, has_marks: false, has_counters: false, frames: Map.new(), own_ids: Map.new(), own_texts: [], own_blocks: [], merged: [], merged_ids: Map.new()
+        words: Words.new(), indexes: [], roots: Map.new(), generation: 1, blocks: [], layers: [], reverts: false, has_marks: false, has_counters: false, frames: Map.new(), own_ids: Map.new(), own_texts: [], own_blocks: [], merged: [], merged_ids: Map.new()
         known: [], ghosts: Map.new(), has_broken: false, needs: [], slots: [], looks: [], supplies: 1, turns: 1, trails: [], fonts: cyclops.paint.PageFonts.new(), page_types: Map.new(), families: Map.new(), root_size: 16.0, root_size_at: 0, images: Map.new(), view: (1280.0, 720.0), watched: 0, motions: Motions.new(), above: cyclops.css.Above.new(), above_of: (cyclops.dom.NIL, 0), boxes: Map.new(), has_conditions: false, has_containers: false
     }
 }
@@ -353,7 +353,7 @@ fn Styles.block(mut s: Styles, names: Vec<str>, values: Vec<str>, important: Vec
     for name in names { if name is "container-type" | "container-name" { s.has_containers = true } }
     for i in 0..names.len() { out.push(Declaration { name: s.words.id(names[i]), value: if values[i].starts_with("-") { s.words.id(plain_name(values[i])) } else { s.words.id(values[i]) }, important: important[i] }) }
     for d in out {
-        if d.value == V_REVERT_LAYER { s.reverts_layers = true }
+        if d.value is V_REVERT | V_REVERT_LAYER { s.reverts = true }
         if d.name == P_CONTENT && s.words.text(d.value).contains("counter") { s.has_counters = true }
     }
     .Here(out)
@@ -596,18 +596,23 @@ fn Styles.merge(mut s: Styles, rules: Vec<u32>, own: u32) -> u32 {
     if !is_complete { return NONE }
     let values: Map<u32, u32> = Map.new()
     let important: std.Set<u32> = std.Set.new()
-    // What the layers below the one at hand say.
-    let below: Map<u32, u32> = Map.new()
+    // What the layers below the one at hand say, and what the browser says itself.
+    let below = Below { layers: Map.new(), browser: Map.new() }
     let layer = NONE
     for rule in rules {
-        if s.reverts_layers && s.layers[rule.to_u64()] != layer {
+        if s.reverts && s.layers[rule.to_u64()] != layer {
+            let was = layer
             layer = s.layers[rule.to_u64()]
-            below = values.clone()
+            below.layers = values.clone()
+            if layer > BROWSER && (was == NONE || was <= BROWSER) { below.browser = values.clone() }
         }
         if s.blocks[rule.to_u64()] is .Here(block) { apply(block, s.words, below, mut values, mut important) }
     }
     if own != NONE {
-        if s.reverts_layers { below = values.clone() }
+        if s.reverts {
+            if layer == NONE || layer <= BROWSER { below.browser = values.clone() }
+            below.layers = values.clone()
+        }
         if s.own_blocks[own.to_u64()] is .Here(block) { apply(block, s.words, below, mut values, mut important) }
     }
     // Animations go before everything but what is important.
@@ -647,20 +652,29 @@ fn plain_name(value: str) -> str {
 /// Whether `all` leaves this property as it is.
 fn is_apart(name: u32, words: Words) -> bool { name is P_DIRECTION | P_UNICODE_BIDI || words.texts[name.to_u64()].starts_with("--") }
 
-fn apply(block: Vec<Declaration>, words: Words, below: Map<u32, u32>, mut values: Map<u32, u32>, mut important: std.Set<u32>) {
+/// The layer of the browser's own rules, below all of the page.
+const BROWSER: u32 = 1
+
+/// What `revert-layer` and `revert` go back to.
+struct Below { layers: Map<u32, u32>, browser: Map<u32, u32> }
+
+fn apply(block: Vec<Declaration>, words: Words, below: Below, mut values: Map<u32, u32>, mut important: std.Set<u32>) {
     for d in block {
         if d.important { important.insert(d.name) } else if important.len() > 0 && (important.contains(d.name) || important.contains(P_ALL) && !is_apart(d.name, words)) { continue }
         if d.name == P_ALL {
             for name in values.keys() { if !is_apart(name, words) && (d.important || !important.contains(name)) { let _ = values.remove(name) } }
-            if d.value == V_REVERT_LAYER {
-                below.for_each({ name, v => if !is_apart(name, words) && (d.important || !important.contains(name)) { values.insert(name, v) } })
-                continue
-            }
+            if d.value == V_REVERT_LAYER { below.layers.for_each({ name, v => if !is_apart(name, words) && (d.important || !important.contains(name)) { values.insert(name, v) } }) }
+            if d.value == V_REVERT { below.browser.for_each({ name, v => if !is_apart(name, words) && (d.important || !important.contains(name)) { values.insert(name, v) } }) }
+            if d.value == V_REVERT_LAYER { continue }
         }
         // The shorthand resets what came before in parts.
         if d.name == P_ANIMATION { for part in ANIMATION_PARTS { let _ = values.remove(part) } }
         if d.name == V_MASK { for part in MASK_PARTS { let _ = values.remove(part) } }
-        values.insert(d.name, if d.value == V_REVERT_LAYER { below.lookup(d.name) ?? below.lookup(P_ALL) ?? d.value } else { d.value })
+        values.insert(d.name, match d.value {
+            V_REVERT_LAYER => below.layers.lookup(d.name) ?? below.layers.lookup(P_ALL) ?? d.value,
+            V_REVERT => below.browser.lookup(d.name) ?? d.value,
+            _ => d.value,
+        })
     }
 }
 
