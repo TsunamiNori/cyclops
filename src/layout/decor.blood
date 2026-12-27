@@ -9,6 +9,11 @@ fn Layout.word(mut l: Layout, doc: cyclops.dom.Document, node: u64, name: str) -
 
 fn Layout.color_of(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node: u64, name: u32) -> cyclops.css.Color {
     let v = l.styles.specified(doc, node, name)
+    l.color_as(doc, mut s, node, name, v)
+}
+
+/// The same for a value that did not come from there.
+fn Layout.color_as(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node: u64, name: u32, v: u32) -> cyclops.css.Color {
     if s.colors.lookup(v) is .Some(known) { return known }
     let text = l.styles.words.text(v).clone()
     let is_double = text.starts_with("light-dark(")

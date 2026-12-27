@@ -652,6 +652,7 @@ pub fn Styles.pseudo_value(mut s: Styles, doc: cyclops.dom.Document, node: u64, 
     let id = s.words.id(name)
     let v = s.declared_pseudo(doc, node, pseudo, id)
     if v == NONE { return .None }
+    if id == P_FONT_SIZE && !s.words.has_var[v.to_u64()] && !(v == V_INHERIT || v == V_INITIAL || v == V_UNSET) { return .Some("${s.size_from(doc, v, s.font_size(doc, node))}px") }
     let text = s.words.text(v)
     if s.words.has_var[v.to_u64()] { text = s.variables(doc, node, text, 0) ?? "" }
     .Some(if s.words.asks_boxes { s.shares_counted(doc, node, text) } else { text })

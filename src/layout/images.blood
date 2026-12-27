@@ -19,6 +19,8 @@ pub fn Layout.wanted_images(mut l: Layout, doc: cyclops.dom.Document) -> Vec<str
             for one in cyclops.css.split(l.styles.words.text(l.styles.specified(doc, node, P_CONTENT)), ' ') { if url_of(one) is .Some(url) { out.push(url) } }
         }
         if l.masks(doc, node) is .Some(masks) { for one in masks.all { if url_of(one) is .Some(url) { out.push(url) } } }
+        // What the markers look like has to be here before they are drawn.
+        if l.look(doc, node).display == V_LIST_ITEM { let _ = l.marker(doc, node) }
         let list = l.word(doc, node, "list-style-image")
         if url_of(list) is .Some(url) { out.push(url) }
         // Nothing in a drawing has a box, so nobody has asked for its style yet.

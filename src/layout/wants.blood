@@ -69,6 +69,10 @@ fn Layout.wants(mut l: Layout, doc: cyclops.dom.Document, e: u64, depth: u64) ->
 
 fn Layout.rule(mut l: Layout, doc: cyclops.dom.Document, parent: u64, look: Look, mut r: Ruler, depth: u64) {
     if depth > DEEPEST { return }
+    if l.marker_inside(doc, parent, look) is .Some(mark) {
+        r.line += mark.width
+        r.run += mark.width
+    }
     for c in doc.shown(parent) {
         if doc.nodes[c].kind == cyclops.dom.Kind.Text {
             l.rule_text(doc, c, look, mut r)

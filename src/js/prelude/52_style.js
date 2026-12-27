@@ -510,7 +510,7 @@ const isWhole = (e) => host.space(e) !== 0 ? host.name(e) === "svg" : /^(img|inp
 const computedValue = (e, name, pseudo) => {
   if (!host.isConnected(e)) return "";
   if (name.startsWith("--")) return custom(e, name);
-  if (pseudo) { index(host.rootOf(e)); const v = settled(host.styleValue, e, name, pseudo); if (v !== undefined && name.endsWith("color") && !v.includes("(")) return /^(currentcolor)?$/i.test(v) ? computedValue(e, "color", name === "color" ? "" : pseudo) : colorOf(v) ?? v; return v ?? (name === "display" ? "inline" : name === "content" ? "none" : host.isInherited(name) ? computedValue(e, name, "") : host.initialOf(name)); }
+  if (pseudo) { index(host.rootOf(e)); const v = settled(host.styleValue, e, name, pseudo); if (name === "font-size" && v?.endsWith("px")) return +parseFloat(v).toFixed(4) + "px"; if (v !== undefined && name.endsWith("color") && !v.includes("(")) return /^(currentcolor)?$/i.test(v) ? computedValue(e, "color", name === "color" ? "" : pseudo) : colorOf(v) ?? v; return v ?? (name === "display" ? "inline" : name === "content" ? "none" : host.isInherited(name) ? computedValue(e, name, "") : host.initialOf(name)); }
   const box = BOXES[name] ?? PAIRS[name];
   if (box !== undefined) { const v = box.map((n) => computedValue(e, n, "")); return v.length === 4 ? shortBox(v) : v[0] === v[1] ? v[0] : v.join(" "); }
   const size = () => fontSize(e), show = (n) => +n.toFixed(4) + "px";

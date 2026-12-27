@@ -1,0 +1,20 @@
+[
+["in inside words",127,449,300,40,"inside"],
+["in dec inside words",122.25,489,300,40,"inside"],
+["sh inside words",127,529,300,40,"inside"],
+["in star inside words",113.34375,569,300,40,"inside"],
+["in txt inside words",128.921875,609,300,40,"inside"],
+["in none inside words",100,649,300,40,"inside"],
+["in inside words",100,689,300,40,"inside"],
+["in dec inside words that wrap",133.359375,729,120,80,"inside"],
+["in inside words",207.90625,809,300,40,"inside"],
+[" block",700,221,300,40,"inside"],
+[" paratext",700,277,300,92,"inside"],
+[" upper",722,333,300,20,"inside"],
+[" nested",722,373,300,40,"inside"],
+[" nested",722,373,300,20,"inside"],
+[" floating",722,393,73.59375,20,"inside"],
+["in dec bold first",722.25,0,121.1875,23,"inside"],
+["in a block inside",700,46,121.1875,46,"inside"],
+["rgb(0, 128, 0)","32px"]
+]

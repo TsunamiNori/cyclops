@@ -196,36 +196,85 @@ fn Layout.paint_photo(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, no
 
 // Lists
 
+/// What stands before a list entry: a dot (`kind` is disc, circle or square), or a text.
+struct Marker { kind: str, text: str, type: Type, face: u64, width: f64, color: u32 }
+
+/// What `::marker` says about a property, or else the entry itself. `table` is that of `Styles.pseudo_table`.
+fn Styles.marker_value(mut s: Styles, doc: cyclops.dom.Document, node: u64, table: u32, name: u32) -> u32 {
+    let v = if table == NONE { NONE } else { s.merged_value(table, name) }
+    if v != NONE && s.words.has_var[v.to_u64()] { v = s.without_vars(doc, node, name, v) }
+    if v == V_INITIAL { return s.words.id(initial(s.words.text(name))) }
+    if v == NONE || v == V_INHERIT || v == V_UNSET || v == V_REVERT || v == V_REVERT_LAYER { s.specified(doc, node, name) } else { v }
+}
+
+fn Layout.marker(mut l: Layout, doc: cyclops.dom.Document, node: u64) -> Option<Marker> {
+    let look = l.look(doc, node)
+    let table = if l.styles.has_pseudo() { l.styles.pseudo_table(doc, node, "marker") } else { NONE }
+    let kind = l.word(doc, node, "list-style-type")
+    let text = ""
+    let content = if table == NONE { "normal" } else { l.styles.words.text(l.styles.marker_value(doc, node, table, P_CONTENT)) }
+    if !(content is "normal" | "") {
+        kind = ""
+        text = read_content(doc, node, content, []) ?? return .None
+    } else if kind is "none" | "\"\"" { return .None } else if !(kind is "disc" | "circle" | "square") {
+        text = if kind.starts_with("\"") || kind.starts_with("'") { unquoted(kind) } else { "${numeral(place_in_list(doc, node), kind)}. " }
+        kind = ""
+    }
+    let (type, face) = (look.type, l.face_of(doc, node))
+    let color = P_COLOR
+    if table != NONE {
+        let (family, weight, style) = (l.styles.marker_value(doc, node, table, P_FONT_FAMILY), l.styles.marker_value(doc, node, table, P_FONT_WEIGHT), l.styles.marker_value(doc, node, table, P_FONT_STYLE))
+        let size = if l.styles.merged_value(table, P_FONT_SIZE) == NONE { look.size } else { l.styles.size_from(doc, l.styles.marker_value(doc, node, table, P_FONT_SIZE), look.size) }
+        let is_slanted = style == V_ITALIC || l.styles.is_word(style, "oblique")
+        type = l.styles.named_type(l.styles.words.text(family), l.styles.words.text(weight), is_slanted, size)
+        type.spacing = look.type.spacing
+        face = type.face.number() + (if is_slanted && !(type.face is .Page(_)) { 1u64 } else { 0 })
+        color = l.styles.marker_value(doc, node, table, P_COLOR)
+    } else { color = l.styles.specified(doc, node, P_COLOR) }
+    type.is_upper = false
+    let width = if kind.is_empty() {
+        let letters: Vec<u32> = [c for c: u32 in text.chars()]
+        widths_of(mut l.styles.fonts, letters, type)
+    } else { dot_in(type).0 + 1.0 + type.size }
+    .Some(Marker { kind, text, type, face, width, color })
+}
+
+/// How wide a dot in this type is, how high its lower edge stands, and how far left of the entry it is.
+fn dot_in(type: Type) -> (f64, f64, f64) {
+    let ascent = rounded(type.reach.0 * type.size)
+    let part = std.f64.floor(ascent * 2.0 / 3.0)
+    (std.f64.floor((part + 1.0) / 2.0), ascent - std.f64.floor(3.0 * (ascent - part) / 2.0), part + 7.0)
+}
+
+/// The marker of an entry where it stands in the first line, as `list-style-position: inside` wants it.
+fn Layout.marker_inside(mut l: Layout, doc: cyclops.dom.Document, node: u64, look: Look) -> Option<Marker> {
+    if look.display == V_LIST_ITEM && l.word(doc, node, "list-style-position") == "inside" { l.marker(doc, node) } else { .None }
+}
+
 /// The dot or the number of a list entry.
 fn Layout.paint_marker(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node: u64) {
+    let .Some(mark) = l.marker(doc, node) else { return }
     let look = l.look(doc, node)
-    let kind = l.styles.words.text(l.styles.specified(doc, node, P_LIST_STYLE_TYPE))
-    if kind == "none" || kind == "\"\"" { return }
     let r = l.placed[node].rect
     let p = l.edges(doc, look.padding, r.width, look.size)
-    let x = r.x + look.border.left + p.left
-    let (up, _, _) = look.type.reach
     let first = l.placed[node].first
     let base = if is_known(first) { r.y + first } else { r.y + look.border.top + p.top + baseline(look.type, look.line_height) }
-    let color = l.color_of(doc, mut s, node, P_COLOR)
-    if kind is "disc" | "circle" | "square" {
-        let ascent = rounded(up * look.size)
-        let part = std.f64.floor(ascent * 2.0 / 3.0)
-        let side = std.f64.floor((part + 1.0) / 2.0)
-        let dot = Rect { x: x - part - 7.0, y: base - ascent + std.f64.floor(3.0 * (ascent - part) / 2.0), width: side, height: side }
+    let (side, up, away) = dot_in(mark.type)
+    // In the line it has a spot of its own.
+    let x = if l.texts[node].0 == l.runs { l.spots[l.texts[node].1][0].x } else { r.x + look.border.left + p.left - (if mark.kind.is_empty() { mark.width } else { away }) }
+    let color = l.color_as(doc, mut s, node, P_COLOR, mark.color)
+    if !mark.kind.is_empty() {
+        let dot = Rect { x, y: base - up, width: side, height: side }
         let half_ = side / 2.0
-        let corners = if kind == "square" { SHARP } else { cyclops.paint.Corners { a: half_, b: half_, c: half_, d: half_ } }
-        if kind != "circle" { return s.fill_with(dot, corners, .Plain(color)) }
+        let corners = if mark.kind == "square" { SHARP } else { cyclops.paint.Corners { a: half_, b: half_, c: half_, d: half_ } }
+        if mark.kind != "circle" { return s.fill_with(dot, corners, .Plain(color)) }
         let ring = cyclops.paint.Path.new()
         ring.rect(given(dot), corners, false, 0.1)
         ring.rect(cyclops.paint.Rect { x: dot.x + 1.0, y: dot.y + 1.0, width: side - 2.0, height: side - 2.0 }, corners.inside(1.0), true, 0.1)
         return s.canvas.fill(ring.mapped(s.m), .Plain(color), false)
     }
-    let text = if kind.starts_with("\"") || kind.starts_with("'") { unquoted(kind) } else { "${numeral(place_in_list(doc, node), kind)}. " }
-    let letters: Vec<u32> = [c for c: u32 in text.chars()]
-    let width = widths_of(mut l.styles.fonts, letters, look.type)
-    let face = l.face_of(doc, node)
-    s.canvas.write(mut s.fonts, mut l.styles.fonts, cyclops.paint.Line { letters, face, joins: look.type.spacing == 0.0, size: look.size, x: x - width, y: base, width, color }, s.m)
+    let letters: Vec<u32> = [c for c: u32 in mark.text.chars()]
+    s.canvas.write(mut s.fonts, mut l.styles.fonts, cyclops.paint.Line { letters, face: mark.face, joins: mark.type.spacing == 0.0, size: mark.type.size, x, y: base, width: mark.width, color }, s.m)
 }
 
 fn whole(doc: cyclops.dom.Document, node: u64, name: str) -> Option<i64> { .Some(std.num.parse_i64((doc.attr(node, name) ?? "").trim().clone()) ?? return .None) }

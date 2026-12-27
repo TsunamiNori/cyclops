@@ -659,14 +659,18 @@ fn Styles.table_value(s: Styles, values: Map<u32, u32>, name: u32) -> u32 {
 
 /// The same for `::before` and its like, which are asked for one at a time.
 fn Styles.declared_pseudo(mut s: Styles, doc: cyclops.dom.Document, node: u64, pseudo: str, name: u32) -> u32 {
+    let table = s.pseudo_table(doc, node, pseudo)
+    if table == NONE { NONE } else { s.merged_value(table, name) }
+}
+
+/// The number in `merged` of what applies to a pseudo-element, or `NONE`.
+fn Styles.pseudo_table(mut s: Styles, doc: cyclops.dom.Document, node: u64, pseudo: str) -> u32 {
     let shadow = doc.shadow_of(node)
     let (index, inner) = (s.index_at(doc.root_of(node)), if shadow == cyclops.dom.NIL { NONE } else { s.index_at(shadow) })
     let hits: Vec<(u32, u32)> = []
     s.matching(doc, node, index, inner, pseudo, false, mut hits)
     s.matching(doc, node, index, inner, pseudo, true, mut hits)
-    let merged = s.merge(s.in_order(doc, node, hits), NONE)
-    if merged == NONE { return NONE }
-    s.merged_value(merged, name)
+    if hits.is_empty() { NONE } else { s.merge(s.in_order(doc, node, hits), NONE) }
 }
 
 /// To be called after `fonts` has changed: everything is measured again.
