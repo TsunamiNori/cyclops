@@ -1,0 +1,47 @@
+<!doctype html><meta charset=utf-8>
+<style>body{margin:10px;font:20px Arial}.c{width:200px;margin-bottom:6px;background:#eee}.pw{white-space:pre-wrap}.bs{white-space:break-spaces}.pl{white-space:pre-line}.r{text-align:right}.m{text-align:center}.i{display:inline-block;width:auto}.f{float:left;width:60px;height:30px}.s{width:min-content}.x{width:max-content}</style>
+<div class="c pw">plain text in one node that wraps over lines</div>
+<div class="c pw">text <span>in some</span> <b>spans that</b> wrap<span> over lines</span> again</div>
+<div class="c pw">two  spaces  between  every  word  of  this</div>
+<div class="c pw">  two at the start and at the end  </div>
+<div class="c pw">first line
+second line that is longer than one
+
+after an empty one</div>
+<div class="c pw r">aligned to the right side of the box here</div>
+<div class="c pw m">aligned to the middle of the box right here</div>
+<div class="c pw">plain text in one xx     yy</div>
+<div class="c pw" style="overflow-wrap:anywhere">a verylongwordthatdoesnotfitinanyline here</div>
+<div class="c pw" style="-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden">plain text in one node that wraps over lines and then some more of it</div>
+<div class="c bs">break spaces text that wraps over lines here</div>
+<div class="c bs">two  spaces  between  every  word  of  this</div>
+<div class="c bs">plain text in one xx     yy</div>
+<div class="c bs r">aligned to the right side of the box here</div>
+<div class="c pl">pre line   text   with   spaces that wraps
+  and a second   line  </div>
+<div class="c pw i">short one </div><div></div>
+<div class="c pl i">short   one </div><div></div>
+<div class="c pw s">narrow as it gets</div>
+<div class="c pw x">wide as  it gets </div>
+<div class="c bs x">wide as  it gets </div>
+<div class="c pw"><div class=f></div>text beside a float that wraps over lines</div>
+<div class="c">normal text   in one node that wraps over lines</div>
+<div class="c" style="white-space:pre">pre text  that does not wrap at all
+but here</div>
+<div class="c pw s">narrow with  two and at the end  </div>
+<div class="c bs s">narrow with  two and at the end  </div>
+<div class="c pw s">  begins with two</div>
+<div class="c">a <b>bold word</b> <i>and one</i> <span> more </span> that <span>goes </span>over<b>lines</b>and lines</div>
+<div class="c">words with aver<b>ylongpiece</b> behind and <b>an</b>other<i>one</i> here</div>
+<div class="c pw">words with aver<b>ylongpiece</b> behind   and <b>an</b>other<i>one</i> here</div>
+<div class="c pl">  a
+
+
+b  </div>
+<div class="c pw r">to the right, two at the end  </div>
+<div class="c pw i">two lines  
+short</div>
+<script>
+function answer(){return [...document.querySelectorAll(".c")].map(e=>{const lines=[];const w=document.createTreeWalker(e,4);let n;while(n=w.nextNode()){for(let i=0;i<n.data.length;i++){const ch=n.data[i];if(ch==="\n")continue;const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+1);const b=r.getClientRects()[0];if(!b||(ch===" "&&b.width===0&&getComputedStyle(e).whiteSpace!=="pre-wrap"))continue;let l=lines[lines.length-1];if(!l||Math.abs(l.y-b.y)>8){l={y:b.y,text:"",from:b.x};lines.push(l)}l.text+=ch;}}
+const b=e.getBoundingClientRect();return {box:[b.width,b.height],lines:lines.map(l=>({text:l.text.trimEnd(),from:l.from}))}})}
+</script>

@@ -511,7 +511,7 @@ fn Layout.paint_text(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, nod
     let lines = l.lines_of(doc, mut s, above)
     let shadows = l.shadows_of(doc, mut s, above, color)
     let way = l.styles.words.text(l.styles.specified(doc, above, P_TEXT_TRANSFORM))
-    let text = if look.keeps_space { doc.nodes[node].text.clone() } else { collapsed(doc.nodes[node].text) }
+    let text = if look.keeps_space { doc.nodes[node].text.clone() } else { shown_text(doc.nodes[node].text, look.keeps_lines) }
     let units: Vec<u32> = []
     // As UTF-16 counts: a second unit for those that need two.
     let was_letter = false
@@ -530,12 +530,16 @@ fn Layout.paint_text(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, nod
         let end = std.num.min(spot.at + spot.len, units.len())
         let letters: Vec<u32> = []
         for u in std.num.min(spot.at, end)..end { if units[u] != 0 { letters.push(units[u]) } }
-        let natural = widths_of(mut l.styles.fonts, letters, look.type)
-        // A space that is not shown takes no room.
-        if letters.len() > 0 && letters[0] == 32 && natural - spot.width > letter_width(mut l.styles.fonts, 32, look.type) * 0.5 {
-            letters = letters[1..letters.len()].to_vec()
-        }
         let width = spot.width
+        if look.keeps_space && letters.len() > 0 && letters[letters.len() - 1] == 32 {
+            // Spaces that hang over at the end have no part in the width, over which the letters are spread.
+            let space = letter_width(mut l.styles.fonts, 32, look.type) + look.type.spacing
+            let more = widths_of(mut l.styles.fonts, letters, look.type) - width
+            while more > space * 0.5 && letters.len() > 0 && letters[letters.len() - 1] == 32 {
+                let _ = letters.try_pop()
+                more -= space
+            }
+        }
         let ends = s.ends
         let is_dotted = false
         for d in l.dotted { if d.0 == i && d.1 == k {

@@ -80,6 +80,9 @@ struct Look {
     indent: u32
     white_space: u32
     keeps_space: bool
+    /// Whether a new line in the text begins one on the page, and whether every space takes room and may end a line.
+    keeps_lines: bool
+    breaks_spaces: bool
     never_wraps: bool
     breaks: Breaks
     /// Shows this many lines at most, 0 for all.
@@ -295,7 +298,7 @@ fn Styles.read_look(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> Look
         row_gap: s.specified(doc, node, P_ROW_GAP), column_gap: s.specified(doc, node, P_COLUMN_GAP)
         text_align: if text_align.contains("center") { .Center } else if text_align is "right" | "end" | "-webkit-right" { .End } else { .Start }
         centers: match text_align { "-webkit-center" => .Some(.Center), "-webkit-right" => .Some(.End), _ => .None }, indent: s.specified(doc, node, P_TEXT_INDENT), breaks, lines
-        white_space, keeps_space: white is "pre" | "pre-wrap" | "pre-line" | "break-spaces", never_wraps: white is "nowrap" | "pre", line_height
+        white_space, keeps_space: white is "pre" | "pre-wrap" | "break-spaces", keeps_lines: white is "pre" | "pre-wrap" | "pre-line" | "break-spaces", breaks_spaces: white == "break-spaces", never_wraps: white is "nowrap" | "pre", line_height
         natural, is_fluid: space == cyclops.dom.Space.Svg && natural.is_some() && is_known(ratio) && doc.has_attr(node, "viewBox") && !s.has_length(doc, node, "width") && !s.has_length(doc, node, "height")
         is_picture: natural.is_some() && !is_field(tag) && !is_stiff, is_stiff, ratio, floor: UNKNOWN, ceiling: UNKNOWN
     }
@@ -405,21 +408,61 @@ fn Styles.shows_alt(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> bool
 // Text
 
 /// White space as one space each.
-fn collapsed(text: str) -> str {
+fn collapsed(text: str) -> str { shown_text(text, false) }
+
+/// The same, or with `keeps_lines` as one new line for each that is in it.
+fn shown_text(text: str, keeps_lines: bool) -> str {
     let out: Vec<u8> = Vec.with_capacity(text.len())
     let src: [u8] = text
-    let was_space = false
-    for i in 0..src.len {
-        let c = src[i]
-        if c is ' ' | '\t' | '\n' | '\r' | 12 {
-            if !was_space { out.push(' ') }
-            was_space = true
-        } else {
-            out.push(c)
-            was_space = false
-        }
-    }
+    each_shown(src, keeps_lines, { _, c => out.push(c) })
     std.text.from_utf8(out) ?? ""
+}
+
+/// Every byte that is shown of a text whose white space collapses, and where it comes from.
+fn each_shown(src: [u8], keeps_lines: bool, each: (u64, u8) -> ()) {
+    let i: u64 = 0
+    while i < src.len {
+        if !is_blank(src[i]) {
+            each(i, src[i])
+            i += 1
+            continue
+        }
+        let from = i
+        let has_lines = false
+        while i < src.len && is_blank(src[i]) {
+            if keeps_lines && src[i] == '\n' {
+                each(i, src[i])
+                has_lines = true
+            }
+            i += 1
+        }
+        if !has_lines { each(from, ' ') }
+    }
+}
+
+fn is_blank(c: u8) -> bool { c is ' ' | '\t' | '\n' | '\r' | 12 }
+
+/// How many UTF-16 units the letter has that begins with this byte.
+fn units_at(c: u8) -> u64 { if c >= 0x80 && c < 0xc0 { 0 } else if c >= 0xf0 { 2 } else { 1 } }
+
+/// For every UTF-16 unit that is shown of a text the one it comes from, and at the end how many there are.
+fn origins(text: str, keeps_lines: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let src: [u8] = text
+    let (seen, unit): (u64, u64) = (0, 0)
+    each_shown(src, keeps_lines, { i, c =>
+        while seen < i {
+            unit += units_at(src[seen])
+            seen += 1
+        }
+        for k in 0..units_at(c) { out.push(unit + k) }
+    })
+    while seen < src.len {
+        unit += units_at(src[seen])
+        seen += 1
+    }
+    out.push(unit)
+    out
 }
 
 /// The size of an `svg`: what its attributes say, else as its `viewBox` is shaped.

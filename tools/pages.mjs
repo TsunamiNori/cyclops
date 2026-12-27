@@ -50,6 +50,8 @@ const PAGES = [
     ask: `window.seen?.length === 5 && seen`, want: [4, true, 4, 4, 4] },
   { name: "what custom elements give a form", html: `<form id="f"><input name="a" value="1"><x-y name="b"></x-y><x-y id="c"></x-y><input name="d" value="4"></form>
     <script>customElements.define("x-y", class extends HTMLElement { static formAssociated = true; constructor() { super(); const d = new FormData(); d.append("p", "q"); d.append("r", "s"); this.attachInternals().setFormValue(this.id ? d : "two"); } });</script>`, ask: `[...new FormData(f)].map((x) => x.join("=")).join("&")`, want: "a=1&b=two&p=q&r=s&d=4" },
+  { name: "innerText keeps the white space that is seen", html: `<p style="white-space: pre-line">a   b \n  c</p><p style="white-space: break-spaces">a   b \n  c</p><p style="white-space: pre-wrap">a   b</p>`,
+    ask: `[...document.querySelectorAll("p")].map((e) => e.innerText)`, want: ["a b\nc", "a   b \n  c", "a   b"] },
   { name: "conditions of style sheets", html: `<style>p { width: var(--w, 1px) }
     @supports ((-webkit-hyphens:none) and (not (margin-trim:inline))) or ((-moz-orient:inline) and (not (color:rgb(from red r g b)))) { p { --w: 9px } }
     @property --w { syntax: "*"; inherits: false; initial-value: 2px }

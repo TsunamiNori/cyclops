@@ -31,5 +31,6 @@
 ["text:one two\nab\nlonger line","R R sR sR sL","one two\nab\nlonger line @2,3"],
 ["text:one two","E sL sL B","one t @5,5"],
 ["text:a\nb","D | c U E B","a\ncb @1,1"],
-["text:one two","E sH x","x @1,1"]
+["text:one two","E sH x","x @1,1"],
+["<div>some   text\n here</div>","E L L L L L L x","<div>some   texxt\n here</div> @11"]
 ]

@@ -123,15 +123,25 @@ fn Layout.rule(mut l: Layout, doc: cyclops.dom.Document, parent: u64, look: Look
 }
 
 fn Layout.rule_text(mut l: Layout, doc: cyclops.dom.Document, node: u64, look: Look, mut r: Ruler) {
-    let text = if look.keeps_space { doc.nodes[node].text.clone() } else { collapsed(doc.nodes[node].text) }
+    let text = if look.keeps_space { doc.nodes[node].text.clone() } else { shown_text(doc.nodes[node].text, look.keeps_lines) }
     let src: [u8] = text
     let space = letter_width(mut l.styles.fonts, 32, look.type) + look.type.spacing
     let i: u64 = 0
     while i < src.len {
         let from = i
-        if look.keeps_space && src[from] == '\n' {
+        if look.keeps_lines && src[from] == '\n' {
             r.flush()
             i += 1
+            continue
+        }
+        if look.keeps_space && !look.never_wraps && src[from] == ' ' {
+            // The line may break after spaces that are kept. They hang over then, or take room.
+            i = spaces_end(src, from, look)
+            let (width, _) = measure(mut l.styles.fonts, text[from..i], look.type)
+            r.line += width
+            if look.breaks_spaces { r.run += width }
+            r.settle()
+            r.tail = UNKNOWN
             continue
         }
         i = next_break(src, from, look.breaks == Breaks.All)
@@ -216,6 +226,13 @@ fn Layout.natural_size(mut l: Layout, doc: cyclops.dom.Document, look: Look, wid
     if is_known(width) { return (width, if is_known(ratio) { width / ratio } else { own.1 }) }
     if is_known(tall) && is_known(ratio) { return (tall * ratio, tall) }
     if look.is_fluid { (0.0, 0.0) } else { own }
+}
+
+/// Where spaces that are kept end: all of them together if they may hang over, else each one by itself.
+fn spaces_end(src: [u8], from: u64, look: Look) -> u64 {
+    let i = from + 1
+    while !look.breaks_spaces && i < src.len && src[i] == ' ' { i += 1 }
+    i
 }
 
 /// Where the piece of text that starts at `from` ends: at the next place where a line may break.
