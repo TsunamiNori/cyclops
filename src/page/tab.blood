@@ -787,6 +787,9 @@ pub fn Tab.answer(mut tab: Tab, key: u64, what: str, json: str, move body: Optio
     tab.vm.run_hook("answer", args)
 }
 
+/// Whether a script waits for the answer to a dialog.
+pub fn Tab.has_dialog(tab: Tab) -> bool { tab.dialog.is_some() }
+
 /// Closes the dialog that is open, and lets the script go on. Answers whether there was one.
 pub fn Tab.answer_dialog(mut tab: Tab, accepts: bool, text: str) -> bool needs { cyclops.js.Engine } {
     let key = std.mem.take(mut tab.dialog) ?? {
@@ -985,12 +988,14 @@ priv fn Tab.act(mut tab: Tab, mut shared: Shared, move r: cyclops.js.Request)
         "dialog" => {
             tab.tell(.Dialog(r.text.clone()))
             if flag(about, "handled") { return tab.tell(.DialogOver(flag(about, "accept"), "")) }
+            // While a script waits already, this one cannot, and must not take the answer for the first.
+            if tab.dialog.is_some() { return }
             tab.dialog = .Some(key)
             if !tab.is_watched { let _ = tab.answer_dialog(false, "") }
         },
         // The script could not wait where it was. Who answers now is late, but has done nothing wrong.
         "dialogMissed" => {
-            tab.dialog = .None
+            if tab.dialog == .Some(number(about, "id")) { tab.dialog = .None }
             tab.missed_dialogs += 1
             tab.tell(.DialogOver(false, ""))
         },

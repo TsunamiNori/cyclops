@@ -207,7 +207,7 @@ priv fn Browser.report(mut b: Browser, tab: u64, move notice: cyclops.page.Notic
             let c = std.json.Cursor.new(bytes)
             b.emit(tab, .Page, "Page.javascriptDialogOpening", "{\"url\":${q(b.targets[i].tab.url)},\"frameId\":${frame},\"message\":${q(cyclops.page.text(c, "message"))},\"type\":${q(cyclops.page.text(c, "type"))},\"hasBrowserHandler\":false,\"defaultPrompt\":${q(cyclops.page.text(c, "defaultPrompt"))}}")
             // A client that does not listen to the page would never answer.
-            if !b.sessions.any({ x => x.tab == tab && x.kind == Kind.Page && x.has_page }) { let _ = b.targets[i].tab.answer_dialog(false, "") }
+            if !b.hears_page(tab) { let _ = b.targets[i].tab.answer_dialog(false, "") }
         },
         .DialogOver(accepts, text) => b.emit(tab, .Page, "Page.javascriptDialogClosed", "{\"frameId\":${frame},\"result\":${accepts},\"userInput\":${q(text)}}"),
         .Sent { id, number, url, method, headers, body, has_body, kind, before } => {

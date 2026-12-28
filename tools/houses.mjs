@@ -191,6 +191,17 @@ const cases = {
   async "nobody is there to answer a dialog"(b, c) {
     const p = await c.page(site + "/"); await p.send("Page.disable"); same(await p.run("[confirm(1), prompt(2), alert(3)]"), [false, null, null], "answers");
   },
+  async "whoever would answer a dialog leaves"(b, c) {
+    const ask = (p) => p.run("setTimeout(() => { window.said = confirm('?'); }, 5); 0"), opened = (x, p) => until(() => x.events.some((e) => e.sessionId === p.sessionId && e.method === "Page.javascriptDialogOpening"), "the dialog");
+    const d = await connect(b.url), p = await d.page(site + "/"), { sessionId } = await c.send("Target.attachToTarget", { targetId: p.targetId, flatten: true }), said = async () => (await c.send("Runtime.evaluate", { expression: "String(window.said)" }, sessionId)).result.value;
+    await pause(200); await ask(p); await opened(d, p); d.close(); same(await until(async () => { const x = await said(); return x !== "undefined" && x; }, "the script to go on"), "false", "after a client has gone");
+    const q = await c.page(site + "/"); await pause(200); await ask(q); await opened(c, q); await q.send("Page.disable"); same(await until(async () => { const x = await q.run("String(window.said)"); return x !== "undefined" && x; }, "the script to go on"), "false", "after Page.disable");
+  },
+  async "a dialog over a dialog"(b, c) {
+    const p = await c.page(site + "/"), opened = (n) => until(() => c.events.filter((e) => e.sessionId === p.sessionId && e.method === "Page.javascriptDialogOpening").length === n, `dialog ${n}`);
+    await pause(200); await p.run("setTimeout(() => { window.said = confirm('one'); }, 5); 0"); await opened(1); const second = p.run("confirm('two')"); await opened(2);
+    await p.send("Page.handleJavaScriptDialog", { accept: true }); await p.send("Page.handleJavaScriptDialog", { accept: true }); same([await p.run("window.said"), await second], [true, false], "the first waits, the second cannot");
+  },
   async "more tabs than houses"(b, c) {
     const pages = []; for (let i = 0; i < 100; i++) pages.push(await c.page()); same(await Promise.all(pages.map((p, i) => p.run(`${i} * 2`))), pages.map((_, i) => i * 2), "answers");
     for (const p of pages) await c.send("Target.closeTarget", { targetId: p.targetId }); same((await c.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page").length, 1, "tabs left");

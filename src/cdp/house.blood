@@ -106,6 +106,7 @@ priv fn live(move lease: Lease)
             if b.is_closing { break }
         }
         if b.is_closing { break }
+        b.close_unheard()
         ready.clear()
         let events = b.shared.net.poll(b.wait_ns(std.sys.Clock.now()), mut ready)
         b.turn(move events)
@@ -119,6 +120,21 @@ priv fn live(move lease: Lease)
     bell.release()
     up.release()
     inbox.release()
+}
+
+/// Whether a client hears of the dialogs of a tab.
+fn Browser.hears_page(b: Browser, tab: u64) -> bool { b.sessions.any({ x => x.tab == tab && x.kind == Kind.Page && x.has_page }) }
+
+/// Closes dialogs whose clients have left or listen no more. Nobody would answer them.
+priv fn Browser.close_unheard(mut b: Browser)
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, std.sys.Fs, cyclops.js.Engine } {
+    let is_any = false
+    for i in 0..b.targets.len() {
+        if !b.targets[i].tab.has_dialog() || b.hears_page(b.targets[i].tab.id) { continue }
+        let _ = b.targets[i].tab.answer_dialog(false, "")
+        is_any = true
+    }
+    if is_any { b.collect() }
 }
 
 /// Tells the kernel what is new. `known` is the list of tabs it has; answers the one it has now.
