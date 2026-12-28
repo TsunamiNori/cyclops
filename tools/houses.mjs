@@ -219,6 +219,12 @@ const cases = {
     await p.run("window.no = 'pointerdown'"); await feel("touchStart", { x: 20, y: 20 }); await feel("touchEnd"); await until(async () => (await p.run("log.length")) >= 5, "the click"); same(await log(), "a:pointerdown+1@20 a:touchstart111 a:pointerup+0@20 a:touchend001 a:click", "no mouse");
     await p.run("window.no = 'touchend'"); await feel("touchStart", { x: 20, y: 20 }); await feel("touchEnd"); await pause(50); same(await log(), "a:pointerdown+1@20 a:touchstart111 a:pointerup+0@20 a:touchend001", "no click");
   },
+  async "frames keep their pace while a page works"(b, c) {
+    const p = await c.page(site + "/"), gaps = (ms) => p.run(`new Promise((done) => { const at = [[], []], work = () => { const e = performance.now() + ${ms}; while (performance.now() < e); }, go = (i) => { at[i].push(performance.now()); if (!i) work(); if (at[0].length > 30) { if (!i) done([at[0].length - at[1].length, ...at[0].slice(1).map((t, k) => t - at[0][k])]); return; } requestAnimationFrame(() => go(i)); }; go(0); go(1); })`);
+    // A busy machine makes them longer, but not shorter.
+    for (const ms of [0, 10]) { const [ahead, ...all] = await gaps(ms), least = Math.min(...all), mean = all.reduce((a, b) => a + b) / all.length; check(least < 22 && mean > 15, `with ${ms} ms of work in each, frames are ${least.toFixed(1)} ms apart at least and ${mean.toFixed(1)} on average`); check(Math.abs(ahead) < 2, `one task is ${ahead} frames ahead of the other`); }
+    same(await p.run("new Promise((done) => { let n = 0; cancelAnimationFrame(requestAnimationFrame(() => { n += 10; })); requestAnimationFrame(() => { n++; requestAnimationFrame(() => done(n)); throw 0; }); })"), 1, "one is taken back, and one fails");
+  },
   async "a client may leave in the middle"(b, c) {
     const d = await connect(b.url), p = await d.page(); p.run(SPIN(500)).catch(() => {}); await pause(20); d.close(); const q = await c.page(); same(await q.run("3"), 3, "another client");
     const { sessionId } = await c.send("Target.attachToTarget", { targetId: p.targetId, flatten: true }); same((await c.send("Runtime.evaluate", { expression: "4" }, sessionId)).result.value, 4, "the tab it left");

@@ -405,11 +405,18 @@ platform(AbortController);
 
 // Timers
 
+/** Frames begin 60 times a second, however long the work in them takes. */
+const FRAME = 1000 / 60; let began = -FRAME, due, isDrawing = false;
+/** For what is to run in the next frame: the task for a timer, and in how many milliseconds. */
+host.inFrame = (f) => {
+  const now = host.now(); due ??= isDrawing || now < began + FRAME ? Math.max(now, began + FRAME) : now + 16; const at = due;
+  return [() => { if (due === at) { due = undefined; began = host.now(); } const was = isDrawing; isDrawing = true; try { f(host.now()); } finally { isDrawing = was; } }, Math.max(at - now, 0)];
+};
 const asFunction = (f) => typeof f === "function" ? f : () => (0, eval)(String(f));
 def(window, {
   setTimeout(f, ms = 0, ...args) { return host.setTimer(asFunction(f), ms, false, ...args); }, setInterval(f, ms = 0, ...args) { return host.setTimer(asFunction(f), ms, true, ...args); },
   clearTimeout(id = undefined) { host.clearTimer(id); }, clearInterval(id = undefined) { host.clearTimer(id); },
-  requestAnimationFrame(f) { need(f); return host.setTimer(() => f(host.now()), 16, false); }, cancelAnimationFrame(id) { host.clearTimer(id); },
+  requestAnimationFrame(f) { need(f); return host.setTimer(...host.inFrame(f), false); }, cancelAnimationFrame(id) { host.clearTimer(id); },
   requestIdleCallback(f, options) { need(f); return host.setTimer(() => f({ didTimeout: false, timeRemaining: () => 50 }), 1, false); }, cancelIdleCallback(id) { host.clearTimer(id); },
   queueMicrotask(f) { need(f); host.defer(f); },
   reportError(e) { host.report(e); },
@@ -7782,7 +7789,7 @@ const worldOf = (f) => {
     open(url = "", target = "_blank", features = "") { const to = url === "" ? "about:blank" : at(url); if (/^_(self|top|parent)$/i.test(target)) { host.lead(f.document, target, to); return g; } return f.cage & NOT.windows ? null : web.open(to, target, features); },
     ...(f.cage & NOT.dialogs ? { alert() {}, confirm() { return false; }, prompt() { return null; } } : {}),
     addEventListener(...a) { host.call(listen.addEventListener, this ?? g, ...a); }, removeEventListener(...a) { host.call(listen.removeEventListener, this ?? g, ...a); }, dispatchEvent(event) { return host.call(listen.dispatchEvent, this ?? g, event); }, postMessage: host.deliverTo(g),
-    setTimeout(task, ms = 0, ...a) { const run = guarded(task); return timer(() => run(...a), ms, false); }, setInterval(task, ms = 0, ...a) { const run = guarded(task); return timer(() => run(...a), ms, true); }, requestAnimationFrame(task) { const run = guarded(task); return timer(() => run(host.now()), 16, false); },
+    setTimeout(task, ms = 0, ...a) { const run = guarded(task); return timer(() => run(...a), ms, false); }, setInterval(task, ms = 0, ...a) { const run = guarded(task); return timer(() => run(...a), ms, true); }, requestAnimationFrame(task) { const run = guarded(task); return timer(...host.inFrame(run), false); },
     clearTimeout(id = undefined) { stop(id); }, clearInterval(id = undefined) { stop(id); }, cancelAnimationFrame(id) { stop(id); }, matchMedia(q) { return host.queryList(q, size); },
     fetch(what, options = undefined) { return web.fetch(typeof what === "string" || what instanceof window.URL ? at(what) : what, options); }, XMLHttpRequest: class XMLHttpRequest extends web.XMLHttpRequest { open(method, url, ...rest) { super.open(method, at(url), ...rest); } },
     history: define(host.create(web.History.prototype), { get length() { return 1; }, get state() { return state; }, scrollRestoration: "auto", pushState(s, _, url) { move("push", s, url); }, replaceState(s, _, url) { move("replace", s, url); }, back() {}, forward() {}, go() {} }),

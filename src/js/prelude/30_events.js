@@ -266,11 +266,18 @@ platform(AbortController);
 
 // Timers
 
+/** Frames begin 60 times a second, however long the work in them takes. */
+const FRAME = 1000 / 60; let began = -FRAME, due, isDrawing = false;
+/** For what is to run in the next frame: the task for a timer, and in how many milliseconds. */
+host.inFrame = (f) => {
+  const now = host.now(); due ??= isDrawing || now < began + FRAME ? Math.max(now, began + FRAME) : now + 16; const at = due;
+  return [() => { if (due === at) { due = undefined; began = host.now(); } const was = isDrawing; isDrawing = true; try { f(host.now()); } finally { isDrawing = was; } }, Math.max(at - now, 0)];
+};
 const asFunction = (f) => typeof f === "function" ? f : () => (0, eval)(String(f));
 def(window, {
   setTimeout(f, ms = 0, ...args) { return host.setTimer(asFunction(f), ms, false, ...args); }, setInterval(f, ms = 0, ...args) { return host.setTimer(asFunction(f), ms, true, ...args); },
   clearTimeout(id = undefined) { host.clearTimer(id); }, clearInterval(id = undefined) { host.clearTimer(id); },
-  requestAnimationFrame(f) { need(f); return host.setTimer(() => f(host.now()), 16, false); }, cancelAnimationFrame(id) { host.clearTimer(id); },
+  requestAnimationFrame(f) { need(f); return host.setTimer(...host.inFrame(f), false); }, cancelAnimationFrame(id) { host.clearTimer(id); },
   requestIdleCallback(f, options) { need(f); return host.setTimer(() => f({ didTimeout: false, timeRemaining: () => 50 }), 1, false); }, cancelIdleCallback(id) { host.clearTimer(id); },
   queueMicrotask(f) { need(f); host.defer(f); },
   reportError(e) { host.report(e); },
