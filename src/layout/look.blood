@@ -285,7 +285,8 @@ fn Styles.read_look(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> Look
     let ratio = if given_ratio == V_AUTO { UNKNOWN } else { read_ratio(s.words.texts[given_ratio.to_u64()]) }
     if !is_known(ratio) && natural is .Some(own) && ((space == cyclops.dom.Space.Svg && (doc.has_attr(node, "viewBox") || (s.has_length(doc, node, "width") && s.has_length(doc, node, "height")))) || tag == "canvas" || (tag == "img" && (s.images.lookup(node) ?? own).0 >= 0.0) || (tag == "video" && doc.has_attr(node, "width") && doc.has_attr(node, "height"))) && own.0 > 0.0 && own.1 > 0.0 { ratio = own.0 / own.1 }
     let text_align = s.words.text(s.specified(doc, node, P_TEXT_ALIGN))
-    let overflow = s.specified(doc, node, P_OVERFLOW_Y)
+    // If a box scrolls or hides one way, `visible` is `auto` the other way.
+    let (across, overflow) = (s.specified(doc, node, P_OVERFLOW_X), s.specified(doc, node, P_OVERFLOW_Y))
     Look {
         at: doc.changes + 1, supplies: s.supplies + s.generation, trail: 0, size, type, outer, inner, display, position
         is_out: position == V_ABSOLUTE || position == V_FIXED
@@ -297,7 +298,7 @@ fn Styles.read_look(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> Look
         margin: (s.margin_beside(doc, node, P_MARGIN_TOP), s.specified(doc, node, P_MARGIN_RIGHT), s.margin_beside(doc, node, P_MARGIN_BOTTOM), s.specified(doc, node, P_MARGIN_LEFT))
         padding: (s.specified(doc, node, P_PADDING_TOP), s.specified(doc, node, P_PADDING_RIGHT), s.specified(doc, node, P_PADDING_BOTTOM), if s.has_broken && tag == "::before" && s.shows_alt(doc, doc.above(node)) { s.words.id("16px") } else { s.specified(doc, node, P_PADDING_LEFT) })
         border: sides, full_border: sides, is_halved: false, collapses: inner == Inner.Table && s.specified(doc, node, P_BORDER_COLLAPSE) == V_COLLAPSE
-        is_fixed: inner == Inner.Table && s.is_word(s.specified(doc, node, P_TABLE_LAYOUT), "fixed"), is_border_box: s.specified(doc, node, P_BOX_SIZING) == V_BORDER_BOX, clips: overflow != V_VISIBLE && overflow != V_CLIP
+        is_fixed: inner == Inner.Table && s.is_word(s.specified(doc, node, P_TABLE_LAYOUT), "fixed"), is_border_box: s.specified(doc, node, P_BOX_SIZING) == V_BORDER_BOX, clips: !(overflow is V_VISIBLE | V_CLIP) || !(across is V_VISIBLE | V_CLIP)
         is_moved: s.specified(doc, node, P_TRANSFORM) != V_NONE || s.says(doc, node, P_TRANSLATE) || s.says(doc, node, P_ROTATE) || s.says(doc, node, P_SCALE)
         direction: s.specified(doc, node, P_FLEX_DIRECTION)
         justify: s.spread(doc, node, P_JUSTIFY_CONTENT), align_content: s.spread(doc, node, P_ALIGN_CONTENT), justify_items: s.align(s.specified(doc, node, P_JUSTIFY_ITEMS))
