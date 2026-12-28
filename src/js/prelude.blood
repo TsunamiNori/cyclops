@@ -9040,7 +9040,8 @@ const cross = (old, target, p) => {
   for (const e of now.reverse()) if (!was.includes(e)) for (const t of ["pointerenter", "mouseenter"]) mouse(e, t, p, { bubbles: false, cancelable: false, relatedTarget: old });
 };
 const focusFrom = (target) => { for (let e = target; e !== null; e = above(e)) if (host.canFocus(e) || host.hasAttr(e, "tabindex")) { if (host.focusedElement() !== e) e.focus(); return e; } if (host.focusedElement() !== null) host.moveFocus(null); return null; };
-const scrollBy = (target, dx, dy) => { for (let e = target; e !== null; e = above(e)) { const d = host.ownerOf(e); if (e === d.scrollingElement) break; const o = window.getComputedStyle(e).overflowY; if (o === "auto" || o === "scroll") { const { scrollTop, scrollLeft } = e; e.scrollTop += dy; e.scrollLeft += dx; if (e.scrollTop !== scrollTop || e.scrollLeft !== scrollLeft) return; } } const w = windowOf(target), { scrollX, scrollY } = w; w.scrollBy(dx, dy); if (w.scrollX === scrollX && w.scrollY === scrollY && w !== window) scrollBy(host.infoOf(host.ownerOf(target)).frame.element, dx, dy); };
+/** `dy` may be a function of how high the box is that scrolls. */
+const scrollBy = (target, dx, dy) => { const down = (high) => typeof dy === "function" ? dy(high) : dy; for (let e = target; e !== null; e = above(e)) { const d = host.ownerOf(e); if (e === d.scrollingElement) break; const o = window.getComputedStyle(e).overflowY; if (o === "auto" || o === "scroll") { const { scrollTop, scrollLeft } = e; e.scrollTop += down(e.clientHeight); e.scrollLeft += dx; if (e.scrollTop !== scrollTop || e.scrollLeft !== scrollLeft) return; } } const w = windowOf(target), { scrollX, scrollY } = w; w.scrollBy(dx, down(w.innerHeight)); if (w.scrollX === scrollX && w.scrollY === scrollY && w !== window) scrollBy(host.infoOf(host.ownerOf(target)).frame.element, dx, dy); };
 const nearestCommon = (a, b) => { const p = path(a); return path(b).find((e) => p.includes(e)) ?? null; };
 
 // Where a press puts the caret, and what is selected by moving on
@@ -9114,8 +9115,9 @@ const input = {
     if (p.type !== "char" && !send("keydown")) return {};
     const text = p.text ?? "", focus = host.focusedElement() ?? target, isEdit = Object.hasOwn(EDITS, key), named = p.commands?.length ? p.commands.map((c) => c.replace(/:$/, "")) : SHORTCUTS[`${init.metaKey || init.ctrlKey ? "Ctrl+" : ""}${init.shiftKey ? "Shift+" : ""}${key.toLowerCase()}`];
     if (named !== undefined && !init.altKey) { editing.stopComposing(); for (const c of [named].flat()) if (c === "insertNewline") enter(focus, {}); else editing.command(focus, c); return {}; }
+    if (key in SCROLLS && isIdle(focus) && !(init.shiftKey || init.ctrlKey || init.altKey || init.metaKey)) { scrollBy(focus, ...SCROLLS[key]); return {}; }
     if (isEdit) { editing.stopComposing(); EDITS[key](focus, init); return {}; }
-    if (text !== "" && !init.ctrlKey && !init.metaKey) { editing.stopComposing(); const code = text === "\r" ? 13 : text.codePointAt(0); if (!send("keypress", { keyCode: code, charCode: code, which: code })) return {}; if (text === "\r" || text === "\n") enter(focus, init); else if (!(text === " " && isHtml(focus, "button"))) editing.insertText(focus, text); }
+    if (text !== "" && !init.ctrlKey && !init.metaKey) { editing.stopComposing(); const code = text === "\r" ? 13 : text.codePointAt(0); if (!send("keypress", { keyCode: code, charCode: code, which: code })) return {}; if (text === "\r" || text === "\n") enter(focus, init); else if (text === " " && isIdle(focus)) { if (!isHtml(focus, "button", "summary")) scrollBy(focus, 0, init.shiftKey ? (h) => -page(h) : page); } else editing.insertText(focus, text); }
     return {};
   },
   "Input.insertText"(p) { editing.insertText(host.focusedElement() ?? document.body, p.text); return {}; },
@@ -9144,6 +9146,10 @@ const stepIn = (e, init, by, unit) => {
   to = Math.max(0, Math.min(text.length, to)); if (init.shiftKey) spanTo(e, Math.min(from, to), Math.max(from, to), to < from); else spanTo(e, to, to);
 };
 const arrows = (e, by, init) => { if (isHtml(e, "textarea") || isField(e) && e.type !== "number") stepIn(e, init, by, init.metaKey || isHtml(e, "input") ? "documentboundary" : "line"); else if (boxOf(e) !== null) { place(boxOf(e)); host.moveCaret(window.getSelection(), init.shiftKey, by, init.metaKey ? "documentboundary" : init.altKey ? "paragraph" : "line"); } else if (isHtml(e, "select")) { const next = e.selectedIndex + by; if (next >= 0 && next < e.options.length) { e.selectedIndex = next; host.fire(e, "input", { bubbles: true }); host.fire(e, "change", { bubbles: true }); } } else if (isHtml(e, "input") && e.type === "number") { by < 0 ? e.stepUp() : e.stepDown(); host.fire(e, "input", { bubbles: true }); } };
+/** How far keys scroll, across and down, where they have nothing to edit. */
+const FAR = 1e7, page = (h) => Math.max(1, Math.floor(h * 0.875));
+const SCROLLS = Object.assign(Object.create(null), { Home: [0, -FAR], End: [0, FAR], PageUp: [0, (h) => -page(h)], PageDown: [0, page], ArrowUp: [0, -40], ArrowDown: [0, 40], ArrowLeft: [-40, 0], ArrowRight: [40, 0] });
+const isIdle = (e) => !isHtml(e, "input", "textarea", "select") && boxOf(e) === null;
 const EDITS = Object.assign(Object.create(null), {
   Backspace: (e, i) => editing.erase(e, -1, deletes(i)), Delete: (e, i) => editing.erase(e, 1, deletes(i)), ArrowLeft: (e, i) => walkCaret(e, -1, i), ArrowRight: (e, i) => walkCaret(e, 1, i), Home: (e, i) => walkCaret(e, -Infinity, i), End: (e, i) => walkCaret(e, Infinity, i), ArrowUp: (e, i) => arrows(e, -1, i), ArrowDown: (e, i) => arrows(e, 1, i),
   Escape: () => { host.escape(); },
