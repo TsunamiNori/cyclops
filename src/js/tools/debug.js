@@ -348,7 +348,7 @@ const press = (id, t, p) => {
 const lift = (f, p) => {
   const isEnd = p.type === "touchEnd"; point(f, isEnd ? "pointerup" : "pointercancel", p, isEnd ? {} : { cancelable: false }); point(f, "pointerout", p); around(f, "pointerleave", p);
   const go = touch(isEnd ? "touchend" : "touchcancel", [f], p); fingers.delete(f.id); if (!isEnd || !go || !f.isTap) return;
-  for (const type of ["mousePressed", "mouseReleased"]) input["Input.dispatchMouseEvent"]({ type, x: f.from.x, y: f.from.y, modifiers: p.modifiers, button: "left", clickCount: 1, pointerType: "touch", isTap: true, isHushed: f.isHushed });
+  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) input["Input.dispatchMouseEvent"]({ type, x: f.from.x, y: f.from.y, modifiers: p.modifiers, ...(type === "mouseMoved" ? { button: "none", buttons: 0 } : { button: "left", clickCount: 1 }), pointerType: "touch", isTap: true, isHushed: f.isHushed });
 };
 /** A finger that goes further than this does not tap. */
 const SLIP = 15;
