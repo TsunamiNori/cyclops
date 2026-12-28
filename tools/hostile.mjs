@@ -1,7 +1,10 @@
 // Pages that try to bring the browser down. Each must end with an answer: an error is fine, a
 // crash or no end is not.     CYCLOPS=./cyclops node tools/hostile.mjs [part of a name]
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const DEEP = 200_000;
 const js = (code) => `<!doctype html><title>x</title><body><p id=p>text</p><script>${code}</script>`;
@@ -35,6 +38,8 @@ const PAGES = {
   "WebAssembly that wants all memory": js(`${EVIL} for (const f of [() => e.grow(), () => e.wide(), () => { while (true) new WebAssembly.Memory({ initial: 1000 }); }]) try { f(); } catch {}`),
   "canvases without end": js(`const all = []; for (;;) { const c = new OffscreenCanvas(8000, 8000).getContext("2d"); c.fillRect(0, 0, 1, 1); all.push(c); }`),
   "a canvas with senseless numbers": js(`const e = document.createElement("canvas"); e.width = 1e9; const c = e.getContext("2d"); c.fillRect(0, 0, 9, 9); e.width = 50; for (const n of [1e308, -1e308, 1e-308, NaN, Infinity, 1e15]) { c.fillRect(n, n, n, n); c.lineWidth = n; c.setLineDash([Math.abs(n) || 1, 1e-9]); c.beginPath(); c.moveTo(-n, 3); c.lineTo(n, 5); c.arc(5, 5, Math.abs(n) || 1, 0, n); c.bezierCurveTo(n, 1, 2, n, 9, 9); c.stroke(); c.fill(); c.clip(); c.scale(n, 1 / n); c.shadowBlur = Math.abs(n); c.shadowColor = "red"; c.fillText("x", n, 1); c.getImageData(n, 1, 5, 5); c.drawImage(new OffscreenCanvas(5, 5), n, 1, 5, n); }`),
+  "patterns that fill themselves": `<!doctype html><title>x</title><body><pattern id=c width=9 height=9><b>x</b></pattern><svg width=300 height=300><defs><pattern id=a href="#b" width=9 height=9 patternUnits=userSpaceOnUse><rect width=9 height=9 fill="url(#a)"/><rect width=5 height=5 fill="url(#b)"/></pattern><pattern id=b href="#a" width=.1 height=.1><rect width=9 height=9 fill="url(#a)" stroke="url(#b)"/></pattern></defs><rect width=300 height=300 fill="url(#a)" stroke="url(#b)"/><rect width=300 height=300 fill="url(#c)"/></svg>`,
+  "patterns with senseless numbers": `<!doctype html><title>x</title><body>${["1e308", "-1e308", "1e-308", "NaN", "1e999", "1e15", "1e-9", "0"].flatMap((n, i) => ["userSpaceOnUse", "objectBoundingBox"].map((u) => `<svg width=50 height=50><defs>${[["9", "9", ""], [n, "9", ""], ["9", n, `scale(${n})`], [n, n, `skewX(89.99999) translate(${n})`]].map(([w, h, t], k) => `<pattern id=p${i}${u}${k} x=${n} width=${w} height=${h} patternUnits=${u} patternContentUnits=${u} patternTransform="${t}" ${k % 2 ? `viewBox="0 0 ${n} 1"` : ""}><circle r=${n} /><rect width=5 height=5 /></pattern>`).join("")}</defs>${[0, 1, 2, 3].map((k) => `<rect width=50 height=50 fill="url(#p${i}${u}${k})"/>`).join("")}</svg>`)).join("")}`,
   "endless mutation": js(`new MutationObserver(() => { document.body.append("x"); }).observe(document.body, { childList: true }); document.body.append("x");`),
   "a frame of itself": `<!doctype html><title>x</title><body><iframe src="/"></iframe><iframe src="/"></iframe>`,
   "a redirect to itself": js(`location.reload();`),
@@ -42,6 +47,10 @@ const PAGES = {
 
 /** These never end by themselves. The limit for one script (15 s) is tried with the two loops, here a shorter one for the whole page does. */
 const ENDLESS = new Set(["WebAssembly that wants all memory", "deep patterns", "endless mutation", "endless promises"]);
+
+/** Only somebody who looks at these runs into them. */
+const PAINTED = new Set(["patterns that fill themselves", "patterns with senseless numbers"]);
+const dir = mkdtempSync(join(tmpdir(), "cyclops-hostile-"));
 
 const wanted = Object.entries(PAGES).filter(([name]) => name.includes(process.argv[2] ?? ""));
 const server = createServer((request, response) => {
@@ -54,7 +63,7 @@ let bad = 0, next = 0;
 await Promise.all(Array.from({ length: 2 }, async () => {
   while (next < wanted.length) {
     const n = next++, [name] = wanted[n], from = Date.now();
-    const child = spawn(process.env.CYCLOPS ?? "./cyclops", ["fetch", `http://127.0.0.1:${server.address().port}/${n}`, "--eval", "document.title", ...ENDLESS.has(name) ? ["--timeout", "5000"] : []], { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.env.CYCLOPS ?? "./cyclops", ["fetch", `http://127.0.0.1:${server.address().port}/${n}`, "--eval", "document.title", ...ENDLESS.has(name) ? ["--timeout", "5000"] : [], ...PAINTED.has(name) ? ["--screenshot", join(dir, `${n}.png`)] : []], { stdio: ["ignore", "pipe", "pipe"] });
     let out = "";
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { out += d; });
@@ -67,5 +76,6 @@ await Promise.all(Array.from({ length: 2 }, async () => {
   }
 }));
 server.close();
+rmSync(dir, { recursive: true });
 console.log(bad ? `${bad} of ${wanted.length} brought it down` : `all ${wanted.length} survived`);
 process.exitCode = bad ? 1 : 0;

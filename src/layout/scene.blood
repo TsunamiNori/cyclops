@@ -20,6 +20,8 @@ struct Scene {
     deep: u64
     /// Whose background shows only through letters, as far as that has come up.
     veiled: Vec<u64>
+    /// The patterns whose tiles are being painted, one inside the other.
+    weaving: Vec<u64> = []
 }
 
 const SHARP: cyclops.paint.Corners = cyclops.paint.Corners { a: 0.0, b: 0.0, c: 0.0, d: 0.0 }
