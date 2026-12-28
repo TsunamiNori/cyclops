@@ -197,6 +197,11 @@ const cases = {
       check((await c.raw(method, params, session)).error, `${method} ${JSON.stringify(params)} was accepted`);
     same((await fetch(b.http + "/json/close/none")).ok, false, "closing no tab");
   },
+  async "a socket says how it asks"(b, c) {
+    const p = await c.page(site + "/"); await p.send("Network.enable"); await p.send("Network.setExtraHTTPHeaders", { headers: { "X-Mine": "1" } }); await p.run(`new Promise((d) => { new WebSocket("${site.replace("http", "ws")}/").onerror = d; }).then(() => 0)`);
+    const all = c.events.filter((e) => e.sessionId === p.sessionId && e.method.startsWith("Network.webSocket")), [made, asks] = all; same(all.slice(0, 2).map((e) => e.method), ["Network.webSocketCreated", "Network.webSocketWillSendHandshakeRequest"], "events");
+    same([asks.params.requestId === made.params.requestId, asks.params.request.headers["X-Mine"], asks.params.request.headers.Origin, Math.abs(asks.params.wallTime - Date.now() / 1000) < 60], [true, "1", site, true], "what is asked");
+  },
   async "the browser closes while a script runs"(b, c) {
     const p = await c.page(); p.run(SPIN(1500)).catch(() => {}); await pause(50); const t = Date.now(); await c.send("Browser.close"); check(Date.now() - t < 300, "the answer was late");
     same(await Promise.race([b.ended, pause(4000).then(() => "still there")]), 0, "the process");
