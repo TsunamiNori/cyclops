@@ -78,7 +78,7 @@ fn read_drawing(d: Vec<u8>) -> Option<Photo> {
     let root = doc.first_by_tag("svg")?
     let l = Layout.new()
     l.styles.read_alone(doc)
-    let (width, height) = l.styles.svg_size(doc, root)
+    let (width, height) = l.styles.svg_size(doc, root, l.styles.font_size(doc, root))
     if width <= 0.0 || height <= 0.0 { return .None }
     l.styles.view = (width, height)
     let k = std.f64.min(std.f64.max(2.0, 256.0 / std.f64.max(width, height)), 2048.0 / std.f64.max(width, height))
