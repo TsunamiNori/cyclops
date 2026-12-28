@@ -163,6 +163,16 @@ const cases = {
     const targetId = await until(async () => (await all()).find((t) => !before.includes(t)), "the window"), { sessionId } = await c.send("Target.attachToTarget", { targetId, flatten: true }), run = async (expression) => (await c.send("Runtime.evaluate", { expression }, sessionId)).result.value;
     same(await run("!!opener && opener !== window"), true, "its opener"); await run("document.open(); document.write('<p>more'); document.close()"); same(await run("!!opener"), true, "its opener after document.open()");
   },
+  async "keys scroll what has nothing to edit"(b, c) {
+    const p = await c.page(), KEYS = { End: 35, Home: 36, PageUp: 33, PageDown: 34, ArrowUp: 38, ArrowDown: 40, ArrowRight: 39, " ": 32 }; await p.send("Emulation.setDeviceMetricsOverride", { width: 400, height: 300, deviceScaleFactor: 1, mobile: false });
+    const press = async (key, modifiers = 0) => { for (const type of ["keyDown", "keyUp"]) await p.send("Input.dispatchKeyEvent", { type, key, windowsVirtualKeyCode: KEYS[key], modifiers, ...(key === " " && type === "keyDown" && { text: " " }) }); }, at = () => p.run("[scrollX, scrollY]");
+    await p.run(`document.body.innerHTML = '<div style="width:900px;height:3000px"><div id=box tabindex=0 style="width:100px;height:80px;overflow:auto"><p style="height:500px"></div><input id=i value=ab><button id=k>k</button></div>'; document.body.style.margin = 0; 0`);
+    const seen = []; for (const [key, more] of [["End"], ["Home"], ["PageDown"], ["PageUp"], [" "], [" ", 8], ["ArrowDown"], ["ArrowRight"], ["ArrowUp"], ["End", 2]]) { await press(key, more); seen.push(await at()); }
+    same(seen, [[0, 2700], [0, 0], [0, 262], [0, 0], [0, 262], [0, 0], [0, 40], [40, 40], [40, 0], [40, 0]], "the page");
+    await p.run("box.focus()"); await press("PageDown"); same([await p.run("box.scrollTop"), await at()], [70, [40, 0]], "a box in it");
+    for (const id of ["i", "k"]) { await p.run(`${id}.focus()`); await press(" "); } await p.run("i.focus()"); await press("End"); await press("ArrowDown"); same((await at())[1], 0, "in a field and on a button");
+    await p.run("i.blur(); onkeydown = (e) => e.preventDefault(); 0"); await press("End"); same((await at())[1], 0, "when the page says no");
+  },
   async "tabs over HTTP"(b) {
     const get = (path, method = "GET") => fetch(b.http + path, { method }), t = await (await get(`/json/new?${encodeURIComponent(site + "/new")}`, "PUT")).json(); check(t.webSocketDebuggerUrl, JSON.stringify(t));
     const d = await connect(t.webSocketDebuggerUrl); await until(async () => (await d.send("Runtime.evaluate", { expression: "document.title" })).result.value === "/new", "its page");
