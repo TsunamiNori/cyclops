@@ -142,9 +142,11 @@ fn Styles.without_zeros(mut s: Styles, doc: cyclops.dom.Document, node: u64, val
 }
 
 /// Puts the values of variables in. A shorthand that came in one piece is cut into its parts now.
+/// If one has no value or nothing is left, the property is unset: it is too late for what other rules say.
 fn Styles.without_vars(mut s: Styles, doc: cyclops.dom.Document, node: u64, name: u32, value: u32) -> u32 {
     let text = s.words.text(value)
-    let plain = s.variables(doc, node, text, 0) ?? return NONE
+    let plain = s.variables(doc, node, text, 0) ?? return V_UNSET
+    if plain.is_empty() { return V_UNSET }
     let property = s.words.text(name)
     if side_of(property) is .Some(side) {
         let whole = if property.ends_with("-radius") { cyclops.css.split(plain, '/')[0].clone() } else { plain.clone() }
@@ -318,11 +320,8 @@ fn Styles.variables(mut s: Styles, doc: cyclops.dom.Document, node: u64, text: s
         let inner = out[start + 4..if level == 0 { end - 1 } else { end }].clone()
         let comma = inner.find(",") ?? inner.len()
         let name = s.words.id(inner[0..comma].trim().clone())
-        let value = s.custom(doc, node, name, depth + 1)
-        if value.is_empty() {
-            if comma == inner.len() { return .None }
-            value = inner[comma + 1..inner.len()].trim().clone()
-        }
+        // One that is there and empty is a value too: `--on: ;`.
+        let value = s.custom(doc, node, name, depth + 1) ?? if comma == inner.len() { return .None } else { inner[comma + 1..inner.len()].trim().clone() }
         let rest = out[end..out.len()].clone()
         out = glued(glued(out[0..start].clone(), value), rest)
     }
@@ -336,19 +335,19 @@ fn glued(left: str, right: str) -> str {
     if a.len > 0 && b.len > 0 && (cyclops.css.is_ident(a[a.len - 1]) || a[a.len - 1] == '%') && (cyclops.css.is_ident(b[0]) || (b[0] is '.' | '#' | '+')) { "${left} ${right}" } else { "${left}${right}" }
 }
 
-/// The value of `--name`, taken from the nearest element that sets it, or `""`.
-fn Styles.custom(mut s: Styles, doc: cyclops.dom.Document, node: u64, name: u32, depth: u64) -> str {
+/// The value of `--name`, taken from the nearest element that sets it.
+fn Styles.custom(mut s: Styles, doc: cyclops.dom.Document, node: u64, name: u32, depth: u64) -> Option<str> {
     let at = node
     while at != cyclops.dom.NIL {
         let v = s.declared(doc, at, name)
         if v != NONE && v != V_INHERIT && v != V_UNSET {
-            if v == V_INITIAL { return "" }
+            if v == V_INITIAL { return .None }
             let text = s.words.text(v)
-            return if s.words.has_var[v.to_u64()] { s.variables(doc, at, text, depth) ?? "" } else { text }
+            return if s.words.has_var[v.to_u64()] { s.variables(doc, at, text, depth) } else { .Some(text) }
         }
         at = doc.above(at)
     }
-    ""
+    .None
 }
 
 /// Whether a property that is mostly left alone has a value.
@@ -642,7 +641,7 @@ fn read_number(text: str) -> Option<f64> {
 /// The value of `name` for `getComputedStyle`, still in the units it was written in.
 pub fn Styles.value(mut s: Styles, doc: cyclops.dom.Document, node: u64, name: str) -> str {
     let id = s.words.id(name)
-    if name.starts_with("--") { return s.custom(doc, node, id, 0) }
+    if name.starts_with("--") { return s.custom(doc, node, id, 0) ?? "" }
     let v = s.specified(doc, node, id)
     s.words.text(v)
 }
@@ -654,7 +653,10 @@ pub fn Styles.pseudo_value(mut s: Styles, doc: cyclops.dom.Document, node: u64, 
     if v == NONE { return .None }
     if id == P_FONT_SIZE && !s.words.has_var[v.to_u64()] && !(v == V_INHERIT || v == V_INITIAL || v == V_UNSET) { return .Some("${s.size_from(doc, v, s.font_size(doc, node))}px") }
     let text = s.words.text(v)
-    if s.words.has_var[v.to_u64()] { text = s.variables(doc, node, text, 0) ?? "" }
+    if s.words.has_var[v.to_u64()] {
+        text = s.variables(doc, node, text, 0) ?? return .None
+        if text.is_empty() && !name.starts_with("--") { return .None }
+    }
     .Some(if s.words.asks_boxes { s.shares_counted(doc, node, text) } else { text })
 }
 
