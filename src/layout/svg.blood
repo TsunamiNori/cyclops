@@ -9,10 +9,18 @@ struct Pen { fill: str, stroke: str, width: f64, fill_strength: f64, stroke_stre
 fn Layout.paint_svg(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node: u64) {
     if l.placed[node].run != l.runs || !l.is_seen(doc, node) { return }
     let room = l.drawing_room(doc, node)
-    if s.shows(room) { l.paint_drawing(doc, mut s, node, room) }
+    let spills = l.spills(doc, node)
+    if spills || s.shows(room) { l.paint_drawing(doc, mut s, node, room, spills) }
 }
 
-fn Layout.paint_drawing(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node: u64, room: Rect) {
+/// Whether what lies outside a drawing is shown. It is not unless the page asks for it.
+fn Layout.spills(mut l: Layout, doc: cyclops.dom.Document, node: u64) -> bool {
+    let said = l.trait_of(doc, node, "overflow-x")
+    if said.is_empty() { said = doc.attr(node, "overflow") ?? "" }
+    said == "visible"
+}
+
+fn Layout.paint_drawing(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node: u64, room: Rect, spills: bool) {
     if room.width <= 0.0 || room.height <= 0.0 { return }
     let pen = first_pen(l.styles.font_size(doc, node))
     pen.color = l.color_of(doc, mut s, node, P_COLOR)
@@ -24,12 +32,12 @@ fn Layout.paint_drawing(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, 
         let text = l.styles.words.text(v)
         if !text.is_empty() { if name == "fill" { pen.fill = text } else { pen.stroke = text } }
     } }
-    s.canvas.clip(given(room), SHARP, s.m)
+    if !spills { s.canvas.clip(given(room), SHARP, s.m) }
     let before = s.m
     s.m = s.m.after(view_box(doc, node, room))
     l.paint_group(doc, mut s, node, l.pen_of(doc, node, pen), 0)
     s.m = before
-    s.canvas.unclip()
+    if !spills { s.canvas.unclip() }
 }
 
 /// From the numbers in a drawing to where it is on the page.
