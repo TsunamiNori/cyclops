@@ -68,7 +68,6 @@ Each group is a program of its own, for example `node tools/pages.mjs`. They tes
 | `profiles.mjs` | What must still be there after a restart |
 | `code.mjs` | What V8 made of large scripts must be used the next time, and never what is damaged or somebody else's |
 | `files.mjs` | What lies in files to save memory must come back as it was |
-| `film/make.mjs` | A film about the browser. Every frame of it is a page that the browser drew |
 | `shots.mjs` | Pictures of pages with frames, and PDFs |
 | `leaks.mjs` | Memory that must come back |
 | `test262.mjs`, `html_spec.mjs`, `wasm_spec.mjs` | The official suites for JavaScript, HTML and WebAssembly |
