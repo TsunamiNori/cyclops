@@ -35,6 +35,10 @@ X *v8__Isolate__GetCurrent(void);
 #define CXX(name) __asm__(name)
 #endif
 void v8__Isolate__SetStackLimit(X *, uintptr_t) CXX("_ZN2v87Isolate13SetStackLimitEm");
+/* `Isolate::LocaleConfigurationChangeNotification()`, and `Isolate::GetDefaultLocale()`, which answers with a `std::string`. */
+typedef struct { size_t words[3]; } StdString;
+void v8__Isolate__ForgetLocale(X *) CXX("_ZN2v87Isolate37LocaleConfigurationChangeNotificationEv");
+StdString v8__Isolate__GetLocale(X *) CXX("_ZN2v87Isolate16GetDefaultLocaleEv");
 void *v8__Stack__SetStart(void *) CXX("_ZN2v84base5Stack26SetCurrentThreadStackStartENS1_9StackSlotE");
 void v8__Isolate__Enter(X *);
 void v8__Isolate__Exit(X *);

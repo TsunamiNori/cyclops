@@ -47,6 +47,7 @@ pub shareable extern service Engine {
     fn host(page: u64) -> u32 = "cyv8_host"
     fn install(page: u64, host: Value, name: [u8], native: u32) = "cyv8_install"
     fn memory(page: u64, mut out: [u64]) = "cyv8_memory"
+    fn speak(page: u64, language: [u8]) = "cyv8_speak"
 
     // Running
     fn call(page: u64, function: Value, this_: Value, args: [Value], mut note: Note) -> u32 = "cyv8_call"

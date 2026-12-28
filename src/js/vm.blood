@@ -119,6 +119,9 @@ pub fn Vm.close(mut vm: Vm) needs { Engine } {
     vm.page = 0
 }
 
+/// The language of numbers and dates that a script names none for. `""` is the usual one.
+pub fn Vm.speak(vm: Vm, language: str) needs { Engine } { if vm.page != 0 { Engine.speak(vm.page, language) } }
+
 /// What V8 makes of large scripts is kept from now on, for other pages of the same `owner`, see
 /// `src/v8/code.c`. `has_profile` says that it may stay when the browser ends.
 pub fn Vm.keep_code(vm: Vm, owner: str, context: u64, has_profile: bool) needs { Engine } { if vm.page != 0 { Engine.keep_code(vm.page, owner, context, has_profile) } }
