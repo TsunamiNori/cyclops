@@ -347,7 +347,7 @@ fn Styles.natural(mut s: Styles, doc: cyclops.dom.Document, node: u64, type: Typ
     let n = doc.nodes[node].name
     if doc.nodes[node].space != cyclops.dom.Space.Html {
         if n != "svg" { return .None }
-        return .Some(s.svg_size(doc, node))
+        return .Some(s.svg_size(doc, node, size))
     }
     .Some(match n {
         "input" => {
@@ -475,10 +475,11 @@ fn origins(text: str, keeps_lines: bool) -> Vec<u64> {
     out
 }
 
-/// The size of an `svg`: what its attributes say, else as its `viewBox` is shaped.
-fn Styles.svg_size(s: Styles, doc: cyclops.dom.Document, node: u64) -> (f64, f64) {
-    let width = s.attr_number(doc, node, if (doc.attr(node, "width") ?? "").ends_with("%") { "" } else { "width" }, UNKNOWN)
-    let height = s.attr_number(doc, node, if (doc.attr(node, "height") ?? "").ends_with("%") { "" } else { "height" }, UNKNOWN)
+/// The size of an `svg`: what its attributes say, else as its `viewBox` is shaped. `size` is that of its
+/// letters: icons are often `1em` wide.
+fn Styles.svg_size(mut s: Styles, doc: cyclops.dom.Document, node: u64, size: f64) -> (f64, f64) {
+    let width = s.svg_length(doc, node, "width", size)
+    let height = s.svg_length(doc, node, "height", size)
     let numbers: Vec<f64> = []
     for part in (doc.attr(node, "viewBox") ?? "").replace(",", " ").split(" ") { if read_number(part.clone()) is .Some(n) { numbers.push(n) } }
     let ratio = if numbers.len() == 4 && numbers[2] > 0.0 && numbers[3] > 0.0 { numbers[2] / numbers[3] } else { UNKNOWN }
@@ -486,4 +487,10 @@ fn Styles.svg_size(s: Styles, doc: cyclops.dom.Document, node: u64) -> (f64, f64
     if is_known(width) { return (width, either(width / ratio, 150.0)) }
     if is_known(height) { return (either(height * ratio, 300.0), height) }
     if is_known(ratio) { (300.0, 300.0 / ratio) } else { (300.0, 150.0) }
+}
+
+/// A `width` or `height` of an `svg`, which has a unit unlike that of an `img`. Not known for a share.
+fn Styles.svg_length(mut s: Styles, doc: cyclops.dom.Document, node: u64, name: str, size: f64) -> f64 {
+    let n = s.length_of(doc, (doc.attr(node, name) ?? "").trim().clone(), UNKNOWN, size)
+    if n > 0.0 { n } else { UNKNOWN }
 }
