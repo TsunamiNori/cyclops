@@ -52,6 +52,12 @@ const PAGES = [
     <script>customElements.define("x-y", class extends HTMLElement { static formAssociated = true; constructor() { super(); const d = new FormData(); d.append("p", "q"); d.append("r", "s"); this.attachInternals().setFormValue(this.id ? d : "two"); } });</script>`, ask: `[...new FormData(f)].map((x) => x.join("=")).join("&")`, want: "a=1&b=two&p=q&r=s&d=4" },
   { name: "innerText keeps the white space that is seen", html: `<p style="white-space: pre-line">a   b \n  c</p><p style="white-space: break-spaces">a   b \n  c</p><p style="white-space: pre-wrap">a   b</p>`,
     ask: `[...document.querySelectorAll("p")].map((e) => e.innerText)`, want: ["a b\nc", "a   b \n  c", "a   b"] },
+  { name: "a custom property that is there and empty", html: `<style>:root { --on: initial; --off: ; } p { color: var(--on, rgb(1, 2, 3)) var(--off, red) } i { color: var(--off) } b { width: 9px; display: block; width: var(--off, 5px) }</style><p id="a">a <i id="c">c</i></p><b id="d"></b>`,
+    ask: `[getComputedStyle(a).color, getComputedStyle(c).color, d.offsetWidth === document.body.clientWidth]`, want: ["rgb(1, 2, 3)", "rgb(1, 2, 3)", true] },
+  { name: "a style whose variable leaves nothing counts as unset", html: `<style>:root { --off: ; } body { color: rgb(1, 2, 3); font-size: 20px } .gone { color: var(--off); display: var(--off); font-size: var(--off) } .none { color: var(--none); display: var(--none); font-size: var(--none) } .gone::before { content: "x"; color: var(--off) } svg { fill: rgb(4, 5, 6) } rect { fill: var(--none) } q::before { content: var(--off) } q::after { content: none }</style>
+    <a href="#" class="gone">a</a><a href="#" class="none">a</a><h1 class="gone">b</h1><h1 class="none">b</h1><q id="q">c</q><span id="s">c</span><svg width="9" height="9"><rect id="r" width="9" height="9" fill="red"/></svg>`,
+    ask: `[...[...document.querySelectorAll(".gone, .none")].map((e) => { const c = getComputedStyle(e); return [c.color, c.display, c.fontSize].join(" "); }), getComputedStyle(document.querySelector("a"), "::before").color, q.offsetWidth === s.offsetWidth, getComputedStyle(r).fill]`,
+    want: [...Array(4).fill("rgb(1, 2, 3) inline 20px"), "rgb(1, 2, 3)", true, "rgb(4, 5, 6)"] },
   { name: "conditions of style sheets", html: `<style>p { width: var(--w, 1px) }
     @supports ((-webkit-hyphens:none) and (not (margin-trim:inline))) or ((-moz-orient:inline) and (not (color:rgb(from red r g b)))) { p { --w: 9px } }
     @property --w { syntax: "*"; inherits: false; initial-value: 2px }
