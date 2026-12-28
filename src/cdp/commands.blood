@@ -346,9 +346,7 @@ priv fn Browser.run_page(mut b: Browser, s: u64, i: u64, id: i64, method: str, p
         // As if we had made a mistake: the house does not get past this. For our tests the workers alone can do so too.
         "Page.crash" => if cyclops.page.flag(params, "workers") { for m in b.hired.clone() { if m.tab == tab { b.run_errand(m, true, .Ask { number: 0, what: "crash" }) } } } else { assert tab == 0 },
         "Page.handleJavaScriptDialog" => {
-            // Pages do not stop for a dialog here, so this answers the next one.
-            let text = b.targets[i].tab.vm.str_(cyclops.page.text(params, "promptText"))
-            b.targets[i].tab.vm.run_hook("dialogAnswer", [.Bool(cyclops.page.flag(params, "accept")), text])
+            if !b.targets[i].tab.answer_dialog(cyclops.page.flag(params, "accept"), cyclops.page.text(params, "promptText")) { fail Refused { code: BAD_PARAMS, message: "No dialog is showing" } }
         },
         "Page.setDocumentContent" => b.targets[i].tab.run("document.open(); document.write(${q(cyclops.page.text(params, "html"))}); document.close()", ""),
         "Page.setInterceptFileChooserDialog" => b.sessions[s].has_chooser = cyclops.page.flag(params, "enabled"),

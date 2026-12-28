@@ -206,8 +206,10 @@ priv fn Browser.report(mut b: Browser, tab: u64, move notice: cyclops.page.Notic
             let bytes = std.bytes.of_str(json)
             let c = std.json.Cursor.new(bytes)
             b.emit(tab, .Page, "Page.javascriptDialogOpening", "{\"url\":${q(b.targets[i].tab.url)},\"frameId\":${frame},\"message\":${q(cyclops.page.text(c, "message"))},\"type\":${q(cyclops.page.text(c, "type"))},\"hasBrowserHandler\":false,\"defaultPrompt\":${q(cyclops.page.text(c, "defaultPrompt"))}}")
-            b.emit(tab, .Page, "Page.javascriptDialogClosed", "{\"frameId\":${frame},\"result\":${cyclops.page.flag(c, "handled")},\"userInput\":\"\"}")
+            // A client that does not listen to the page would never answer.
+            if !b.sessions.any({ x => x.tab == tab && x.kind == Kind.Page && x.has_page }) { let _ = b.targets[i].tab.answer_dialog(false, "") }
         },
+        .DialogOver(accepts, text) => b.emit(tab, .Page, "Page.javascriptDialogClosed", "{\"frameId\":${frame},\"result\":${accepts},\"userInput\":${q(text)}}"),
         .Sent { id, number, url, method, headers, body, has_body, kind, before } => {
             let redirect = match before { .Some(r) => ",\"redirectHasExtraInfo\":false,\"redirectResponse\":${response_json(r.url, r.status, r.reason, r.headers, false, r.protocol)}", .None => ",\"redirectHasExtraInfo\":false" }
             let initiator = if kind == "Document" { "other" } else { "script" }

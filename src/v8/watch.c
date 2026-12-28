@@ -49,6 +49,14 @@ void watch_end(Page *p) {
   for (Page **at = &running; *at; at = &(*at)->next) if (*at == p) { *at = p->next; break; }
   pthread_mutex_unlock(&lock);
 }
+/* A script waits for somebody, which takes no time of its own, or goes on. */
+void watch_rest(Page *p) { pthread_mutex_lock(&lock); p->until = 0; pthread_mutex_unlock(&lock); }
+void watch_go_on(Page *p) {
+  pthread_mutex_lock(&lock);
+  p->until = p->limit_ms ? cyv8_time() + p->limit_ms * 1000000 : 0;
+  if (p->until && is_asleep) { is_asleep = false; pthread_cond_signal(&work); }
+  pthread_mutex_unlock(&lock);
+}
 /* No script of the page may run longer than this without a pause; 0 for no limit. */
 void cyv8_limit(uint64_t page, uint64_t ms) { ((Page *)page)->limit_ms = ms; }
 

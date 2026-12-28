@@ -169,6 +169,9 @@ pub struct Tab {
     pub headers: Vec<(str, str)> = []
     pub blocked: Vec<str> = []
     pub is_offline: bool = false
+    /// The request of a script that waits for the answer to its dialog, and how many could not wait.
+    dialog: Option<u64> = .None
+    missed_dialogs: u64 = 0
     /// A client wants everything to come from the network.
     pub is_cache_off: bool = false
     /// So does whoever has loaded this page.
@@ -213,6 +216,8 @@ pub struct Tab {
 
 pub enum Notice {
     Console(str), Exception(str), Event(str), Dialog(str)
+    /// The dialog is gone: whether it was accepted, and what was written into it.
+    DialogOver(bool, str)
     Reply { ticket: u64, text: str }
     /// `window` is the frame it comes from, or 0.
     Binding { name: str, payload: str, window: u64 }
@@ -467,6 +472,8 @@ priv fn Tab.commit(mut tab: Tab, mut shared: Shared, move arrival: Arrival)
     if !arrival.is_done { tab.vm.reader = .Some(move reader) } else if !is_xml && !tab.is_worker() { tab.vm.source = source.clone() }
     if !tab.is_cache_off { tab.vm.keep_code("${tab.context} ${tab.site()}", tab.context, tab.context == 0 && shared.net.has_cache()) }
     if shared.ends != 0 { tab.vm.limit_time(std.num.min(cyclops.js.PATIENCE_MS, (shared.ends - std.num.min(shared.ends, std.sys.Clock.now())) / 1_000_000 + 40)) }
+    tab.dialog = .None
+    tab.missed_dialogs = 0
     if shared.is_live { tab.vm.set_clock(0.0) }
     // Nobody waits for a worker on a thread of its own, so it may take its time.
     tab.vm.tie(shared.leash, tab.is_worker())
@@ -780,6 +787,18 @@ pub fn Tab.answer(mut tab: Tab, key: u64, what: str, json: str, move body: Optio
     tab.vm.run_hook("answer", args)
 }
 
+/// Closes the dialog that is open, and lets the script go on. Answers whether there was one.
+pub fn Tab.answer_dialog(mut tab: Tab, accepts: bool, text: str) -> bool needs { cyclops.js.Engine } {
+    let key = std.mem.take(mut tab.dialog) ?? {
+        if tab.missed_dialogs == 0 { return false }
+        tab.missed_dialogs -= 1
+        return true
+    }
+    tab.tell(.DialogOver(accepts, if accepts { text.clone() } else { "" }))
+    tab.answer(key, "end", "{\"accept\":${accepts},\"text\":${cyclops.js.quote(text)}}", .None)
+    true
+}
+
 /// The same with something that scripts may hold but not read.
 fn Tab.answer_sealed(mut tab: Tab, key: u64, bytes: Vec<u8>, note: str) needs { cyclops.js.Engine } {
     if key / KEYS != tab.number { return }
@@ -963,7 +982,18 @@ priv fn Tab.act(mut tab: Tab, mut shared: Shared, move r: cyclops.js.Request)
         },
         "storage" => tab.store(mut shared, about),
         "db.open" | "db.write" | "db.renew" | "db.drop" | "db.list" => tab.keep(shared, about, key, r.kind, r.body),
-        "dialog" => tab.tell(.Dialog(r.text.clone())),
+        "dialog" => {
+            tab.tell(.Dialog(r.text.clone()))
+            if flag(about, "handled") { return tab.tell(.DialogOver(flag(about, "accept"), "")) }
+            tab.dialog = .Some(key)
+            if !tab.is_watched { let _ = tab.answer_dialog(false, "") }
+        },
+        // The script could not wait where it was. Who answers now is late, but has done nothing wrong.
+        "dialogMissed" => {
+            tab.dialog = .None
+            tab.missed_dialogs += 1
+            tab.tell(.DialogOver(false, ""))
+        },
         "console" => tab.tell(.Console(r.text.clone())),
         "exception" => tab.tell(.Exception(r.text.clone())),
         "event" => tab.tell(.Event(r.text.clone())),

@@ -278,20 +278,25 @@ pub fn Vm.end_source(mut vm: Vm) {
 pub fn Vm.run_hook(mut vm: Vm, name: str, args: Vec<Value>) needs { Engine } { if vm.has_hook(name) { vm.run_task(vm.hook(name), args) } }
 
 /// Calls a function of the prelude and answers what it said, as text; `None` for `null`.
-pub fn Vm.ask(mut vm: Vm, name: str, args: Vec<Value>) -> Option<str> needs { Engine } {
+/// With `may_wait` it is `""` if a script stands still before there is an answer, see `park.blood`.
+pub fn Vm.ask(mut vm: Vm, name: str, args: Vec<Value>, may_wait: bool = false) -> Option<str> needs { Engine } {
     if vm.page == 0 { return .None }
     let needed = args.clone()
     vm.begin_task(mut needed)
-    let result: Result<Value, Throw> = try vm.call_hook(name, needed)
-    let text: Option<str> = match result {
-        .Ok(.Null) | .Ok(.Undefined) => .None,
-        .Ok(value) => {
+    let step = Engine.call(vm.page, vm.hook(name), .Undefined, needed[..], mut vm.note)
+    let text: Option<str> = match vm.turns(step, may_wait) {
+        .Came(.Null) | .Came(.Undefined) => .None,
+        .Came(value) => {
             let said: Result<str, Throw> = try vm.to_utf8(value)
             match said { .Ok(t) => .Some(t), .Err(_) => .None }
         },
-        .Err(e) => {
-            vm.report(e.value)
+        .Threw(value) => {
+            vm.report(value)
             .None
+        },
+        .Waits(id) => {
+            vm.parked = .Some(Parked { id, answer: .None })
+            .Some("")
         },
     }
     vm.end_task()
@@ -302,7 +307,7 @@ pub fn Vm.ask(mut vm: Vm, name: str, args: Vec<Value>) -> Option<str> needs { En
 pub fn Vm.obey(mut vm: Vm, method: str, params: str, ticket: u64) -> Option<str> needs { Engine } {
     let args: Vec<Value> = [vm.str_(method), vm.str_(params), .Number(ticket.to_f64())]
     vm.command = method.clone()
-    let said = vm.ask("command", args)
+    let said = vm.ask("command", args, true)
     vm.command = ""
     said
 }

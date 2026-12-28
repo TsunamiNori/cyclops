@@ -114,5 +114,7 @@ void close_rest(Page *p);
 void end_profiler(Page *p);
 void weigh(Page *p, int64_t bytes);
 void watch_begin(Page *p);
+void watch_rest(Page *p);
+void watch_go_on(Page *p);
 void watch_end(Page *p);
 uint64_t cyv8_time(void);
