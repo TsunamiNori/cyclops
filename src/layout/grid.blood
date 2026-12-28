@@ -428,7 +428,17 @@ fn Layout.column_loads(mut l: Layout, doc: cyclops.dom.Document, g: Grid, depth:
         if !is_open { continue }
         let w = l.item_wants(doc, item.node, depth + 1)
         // What scrolls or clips can be as narrow as its track.
-        if doc.is_element(item.node) && l.look(doc, item.node).clips { w.least = 0.0 }
+        if doc.is_element(item.node) {
+            let its = l.look(doc, item.node)
+            if its.clips { w.least = 0.0 } else if its.min_width != V_AUTO && its.width == V_AUTO && its.natural.is_none() {
+                // Where a track is `auto`, a `min-width` counts in place of what the content needs.
+                let asks_content = false
+                for i in item.col..std.num.min(item.col + item.wide, g.columns.len()) { if g.columns[i].low is .Least | .Most { asks_content = true } }
+                let (margin, padding) = (l.edges(doc, its.margin, 0.0, its.size), l.edges(doc, its.padding, 0.0, its.size))
+                let least = l.wide(doc, item.node, its, its.min_width, UNKNOWN, padding.left + padding.right + its.border.left + its.border.right, UNKNOWN, depth + 1)
+                if !asks_content && is_known(least) { w.least = std.f64.min(w.least, least + margin.left + margin.right) }
+            }
+        }
         out.push(Load { from: item.col, span: item.wide, least: w.least, most: w.most })
     }
     out
