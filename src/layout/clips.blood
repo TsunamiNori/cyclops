@@ -8,6 +8,7 @@ struct Cutter { path: cyclops.paint.Path, even_odd: bool }
 /// One that is not there holds nothing back, and an empty one everything.
 fn Layout.hold_to(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node: u64, url: str, box: Option<Rect>, em: f64) {
     let hash = url.find("#") ?? return
+    if !l.affords_search(doc) || !l.affords(s.canvas.area().width * s.canvas.area().height * LAYER_EFFORT) { return }
     let next = find_id(doc, l.styles.tree, url[hash + 1..url.len()].clone())
     // A clip may be cut itself.
     for _ in 0..5 {
@@ -36,7 +37,7 @@ fn Layout.hold_to(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node: 
 
 /// The shapes in `node`, where `m` puts them.
 fn Layout.gather(mut l: Layout, doc: cyclops.dom.Document, node: u64, around: cyclops.paint.Matrix, em: f64, mut out: Vec<Cutter>, depth: u64) {
-    if depth > 20 || l.trait_of(doc, node, "display") == "none" || l.trait_of(doc, node, "visibility") == "hidden" { return }
+    if depth > 20 || l.trait_of(doc, node, "display") == "none" || l.trait_of(doc, node, "visibility") == "hidden" || !l.affords(SHAPE_EFFORT) { return }
     let m = around
     let turn = l.trait_of(doc, node, "transform")
     if !turn.is_empty() && turn != "none" { m = m.after(l.read_transform(doc, turn, 0.0, 0.0, em)) }
@@ -45,8 +46,12 @@ fn Layout.gather(mut l: Layout, doc: cyclops.dom.Document, node: u64, around: cy
         "g" | "a" | "switch" | "svg" => for child in doc.children(node) { if doc.is_element(child) { l.gather(doc, child, m, em, mut out, depth + 1) } },
         "use" => {
             let target = (doc.attr(node, "href") ?? doc.attr(node, "xlink:href") ?? "").clone()
-            let found = if target.starts_with("#") { find_id(doc, l.styles.tree, target[1..target.len()].clone()) } else { NIL }
-            if found != NIL { l.gather(doc, found, m.after(cyclops.paint.moved(l.number_of(doc, node, "x", em), l.number_of(doc, node, "y", em))), em, mut out, depth + 1) }
+            let found = if target.starts_with("#") && l.affords_search(doc) { find_id(doc, l.styles.tree, target[1..target.len()].clone()) } else { NIL }
+            if found != NIL {
+                l.copies += 1
+                l.gather(doc, found, m.after(cyclops.paint.moved(l.number_of(doc, node, "x", em), l.number_of(doc, node, "y", em))), em, mut out, depth + 1)
+                l.copies -= 1
+            }
         },
         _ => {
             let closes: Vec<bool> = []

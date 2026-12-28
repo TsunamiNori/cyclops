@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const DEEP = 200_000;
+/** Groups in which each has a hundred copies of the next. */
+const copies = (shape) => `<defs>${[0, 1, 2, 3, 4].map((i) => `<g id=g${i}>${Array.from({ length: 100 }, (_, k) => i < 4 ? `<use href="#g${i + 1}" x=${k} />` : shape).join("")}</g>`).join("")}</defs>`;
 const js = (code) => `<!doctype html><title>x</title><body><p id=p>text</p><script>${code}</script>`;
 /** Functions that recurse, loop and ask for memory until something stops them. */
 const EVIL = `const e = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob("AGFzbQEAAAABDQNgAW8Bb2AAAGAAAX8CBwEBZQFmAAADBgUBAAECAgQEAW8AAQUDAQABBy8HAW0CAAF0AQAEZGVlcAABBGJhY2sAAgdmb3JldmVyAAMEZ3JvdwAEBHdpZGUABQo+BQQAEAELBgAgABAACwcAA0AMAAsLEQADQEHoB0AAQX9HDQALPwALFgADQNBvQcCEPfwPAEF/Rw0AC/wQAAs="), (c) => c.charCodeAt(0))), { e: { f: (x) => e.back(x) } }).exports;`;
@@ -40,6 +42,11 @@ const PAGES = {
   "a canvas with senseless numbers": js(`const e = document.createElement("canvas"); e.width = 1e9; const c = e.getContext("2d"); c.fillRect(0, 0, 9, 9); e.width = 50; for (const n of [1e308, -1e308, 1e-308, NaN, Infinity, 1e15]) { c.fillRect(n, n, n, n); c.lineWidth = n; c.setLineDash([Math.abs(n) || 1, 1e-9]); c.beginPath(); c.moveTo(-n, 3); c.lineTo(n, 5); c.arc(5, 5, Math.abs(n) || 1, 0, n); c.bezierCurveTo(n, 1, 2, n, 9, 9); c.stroke(); c.fill(); c.clip(); c.scale(n, 1 / n); c.shadowBlur = Math.abs(n); c.shadowColor = "red"; c.fillText("x", n, 1); c.getImageData(n, 1, 5, 5); c.drawImage(new OffscreenCanvas(5, 5), n, 1, 5, n); }`),
   "patterns that fill themselves": `<!doctype html><title>x</title><body><pattern id=c width=9 height=9><b>x</b></pattern><svg width=300 height=300><defs><pattern id=a href="#b" width=9 height=9 patternUnits=userSpaceOnUse><rect width=9 height=9 fill="url(#a)"/><rect width=5 height=5 fill="url(#b)"/></pattern><pattern id=b href="#a" width=.1 height=.1><rect width=9 height=9 fill="url(#a)" stroke="url(#b)"/></pattern></defs><rect width=300 height=300 fill="url(#a)" stroke="url(#b)"/><rect width=300 height=300 fill="url(#c)"/></svg>`,
   "patterns with senseless numbers": `<!doctype html><title>x</title><body>${["1e308", "-1e308", "1e-308", "NaN", "1e999", "1e15", "1e-9", "0"].flatMap((n, i) => ["userSpaceOnUse", "objectBoundingBox"].map((u) => `<svg width=50 height=50><defs>${[["9", "9", ""], [n, "9", ""], ["9", n, `scale(${n})`], [n, n, `skewX(89.99999) translate(${n})`]].map(([w, h, t], k) => `<pattern id=p${i}${u}${k} x=${n} width=${w} height=${h} patternUnits=${u} patternContentUnits=${u} patternTransform="${t}" ${k % 2 ? `viewBox="0 0 ${n} 1"` : ""}><circle r=${n} /><rect width=5 height=5 /></pattern>`).join("")}</defs>${[0, 1, 2, 3].map((k) => `<rect width=50 height=50 fill="url(#p${i}${u}${k})"/>`).join("")}</svg>`)).join("")}`,
+  ...Object.fromEntries(Object.entries({ small: `<rect width=50 height=50 />`, large: `<circle cx=600 cy=350 r=600 fill-opacity=.5 />`, "see-through": `<rect width=1200 height=700 opacity=.5 />` }).map(([name, shape]) => [`ten billion ${name} shapes in copies of copies`, `<!doctype html><title>x</title><body><svg width=1200 height=700>${copies(shape)}<use href="#g0"/></svg>`])),
+  "copies of copies to cut with": `<!doctype html><title>x</title><body><svg width=300 height=300>${copies("<rect width=50 height=50 />")}<clipPath id=c><use href="#g0"/></clipPath><rect width=300 height=300 clip-path="url(#c)"/></svg>`,
+  "the box around copies of copies": `<!doctype html><title>x</title><body><svg width=300 height=300>${copies("<rect width=50 height=50 />")}<use id=u href="#g0"/></svg><script>u.getBBox(); u.getBoundingClientRect(); document.elementFromPoint(20, 20);</script>`,
+  "patterns in patterns": `<!doctype html><title>x</title><body><svg width=300 height=300>${[0, 1, 2, 3, 4].map((i) => `<pattern id=p${i} width=1 height=1 patternContentUnits=objectBoundingBox>${Array.from({ length: 100 }, (_, k) => `<rect width=${(50 + k) / 200} height=.5 fill="${i < 4 ? `url(#p${i + 1})` : "red"}"/>`).join("")}</pattern>`).join("")}<rect width=300 height=300 fill="url(#p0)"/></svg>`,
+  "a large pattern in many shapes": `<!doctype html><title>x</title><body><svg width=1000 height=1000><pattern id=p width=2000 height=2000 patternUnits=userSpaceOnUse><circle cx=5 cy=5 r=4 /></pattern>${Array.from({ length: 10000 }, (_, k) => `<rect x=${k % 100 * 10} y=${(k / 100 | 0) * 10} width=8 height=8 fill="url(#p)"/>`).join("")}</svg>`,
   "endless mutation": js(`new MutationObserver(() => { document.body.append("x"); }).observe(document.body, { childList: true }); document.body.append("x");`),
   "a frame of itself": `<!doctype html><title>x</title><body><iframe src="/"></iframe><iframe src="/"></iframe>`,
   "a redirect to itself": js(`location.reload();`),
@@ -49,7 +56,7 @@ const PAGES = {
 const ENDLESS = new Set(["WebAssembly that wants all memory", "deep patterns", "endless mutation", "endless promises"]);
 
 /** Only somebody who looks at these runs into them. */
-const PAINTED = new Set(["patterns that fill themselves", "patterns with senseless numbers"]);
+const PAINTED = new Set(Object.keys(PAGES).filter((name) => /pattern|copies/.test(name) && name !== "deep patterns"));
 const dir = mkdtempSync(join(tmpdir(), "cyclops-hostile-"));
 
 const wanted = Object.entries(PAGES).filter(([name]) => name.includes(process.argv[2] ?? ""));

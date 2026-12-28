@@ -137,6 +137,8 @@ A PDF needs two more things. `sheets.blood` cuts the page where no line of text 
 
 `clips.blood` cuts a drawing along any outline, for `clipPath` and `clip-path: url(#id)`. `frames.blood` reads `@keyframes`: nothing moves here, so an element is shown the way its animation leaves it. Many pages start with everything transparent and fade it in, and without this they would be empty. A page may still wait for `transitionend` before it takes a menu away. `motions.blood` notices which elements have changed their rules since the last look, and `58_motions.js` in the prelude sets a timer for each event. The hard part is when to look: a page that sets a class and reads `offsetWidth` wants the values before and after to count as two.
 
+In a drawing a `use` can name a group with a hundred others that do the same, and after five such steps a few lines of text are ten billion shapes. `effort.blood` therefore counts what copies cost, by the shape and by the pixel, and leaves out the rest when a limit is reached. It looks at no clock, so a page always comes out the same. Shapes that the page itself holds are never left out.
+
 A `canvas` uses the same painter. `57_canvas.js` keeps the state that a page sets, `native_canvas.blood` takes a path as one list of numbers, and `blend.blood` lays the paint. A canvas writes at once and cannot wait for a font to be read from disk, which only the browser around the page may do. So the browser looks into every script that arrives, and reads the plain fonts before it runs one that mentions `getContext`.
 
 This part was JavaScript at first, in the prelude. It took 80 to 90 % of the time on large pages. The old version was kept until both agreed on every box of 300 random pages.

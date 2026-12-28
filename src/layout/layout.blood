@@ -196,6 +196,9 @@ pub struct Layout {
     boxed: Vec<u64>
     /// The state of things at the last run.
     stamp: (u64, u64, u64)
+    /// How much may still be spent on copies in drawings, and how many copies we are in. See `effort.blood`.
+    effort: f64 = EFFORT
+    copies: u64 = 0
 }
 
 pub fn Layout.new() -> Layout {

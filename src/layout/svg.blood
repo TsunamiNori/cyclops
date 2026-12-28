@@ -103,7 +103,8 @@ fn Layout.paint_shape(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, no
     if l.trait_of(doc, node, "display") == "none" || l.trait_of(doc, node, "visibility") == "hidden" { return }
     let strength = l.trait_of(doc, node, "opacity")
     let opacity = if strength.is_empty() { 1.0 } else { share_of(strength) }
-    if opacity <= 0.0 || l.is_noise(doc, node) { return }
+    if opacity <= 0.0 || !l.affords(SHAPE_EFFORT) || l.is_noise(doc, node) { return }
+    if opacity < 1.0 && !l.affords(s.canvas.area().width * s.canvas.area().height * LAYER_EFFORT) { return }
     let pen = l.pen_of(doc, node, around)
     let before = s.m
     let turn = l.trait_of(doc, node, "transform")
@@ -119,8 +120,9 @@ fn Layout.paint_shape(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, no
             l.paint_group(doc, mut s, node, pen, depth + 1)
         },
         "use" => {
-            let found = l.target_of(doc, node)
+            let found = if l.affords_search(doc) { l.target_of(doc, node) } else { NIL }
             if found != NIL && depth < 20 {
+                l.copies += 1
                 s.m = s.m.after(cyclops.paint.moved(l.number_of(doc, node, "x", pen.em), l.number_of(doc, node, "y", pen.em)))
                 if doc.nodes[found].name is "symbol" | "svg" {
                     let box = numbers_in(doc.attr(found, "viewBox") ?? "")
@@ -138,6 +140,7 @@ fn Layout.paint_shape(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, no
                     s.m = s.m.after(view_box(doc, found, Rect { x: 0.0, y: 0.0, width, height }))
                     l.paint_group(doc, mut s, found, l.pen_of(doc, found, pen), depth + 1)
                 } else { l.paint_shape(doc, mut s, found, pen, depth + 1) }
+                l.copies -= 1
             }
         },
         "text" => l.paint_words(doc, mut s, node, pen),
@@ -242,11 +245,11 @@ fn Layout.paint_outline(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, 
     let near = 0.2 / std.f64.max(s.m.size(), 0.0001)
     let p = l.outline_of(doc, node, pen.em, near, mut closes)
     if p.outlines.is_empty() { return }
-    if name != "line" { if l.ink_of(doc, mut s, pen.fill, pen, pen.fill_strength, p) is .Some(ink) { s.canvas.fill(p.mapped(s.m), ink, pen.even_odd) } }
+    if name != "line" { if l.ink_of(doc, mut s, pen.fill, pen, pen.fill_strength, p) is .Some(ink) { l.fill_shape(mut s, p.mapped(s.m), move ink, pen.even_odd) } }
     if pen.width > 0.0 { if l.ink_of(doc, mut s, pen.stroke, pen, pen.stroke_strength, p) is .Some(ink) {
         let pencil = cyclops.paint.Pencil { width: pen.width, joint: pen.joint, tip: pen.tip }
         let line = if pen.dashes.is_empty() { p.stroked(pencil, closes, near) } else { p.dashed(pen.dashes, pen.offset, closes).stroked(pencil, [], near) }
-        s.canvas.fill(line.mapped(s.m), ink, false)
+        l.fill_shape(mut s, line.mapped(s.m), move ink, false)
     } }
 }
 
@@ -255,6 +258,7 @@ fn Layout.ink_of(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, text: s
     if text is "none" | "transparent" { return .None }
     if url_of(cyclops.css.split(text, ' ')[0]) is .Some(url) {
         let hash = url.find("#") ?? return .None
+        if !l.affords_search(doc) { return .None }
         let node = find_id(doc, l.styles.tree, url[hash + 1..url.len()].clone())
         if node == NIL { return .None }
         if is_pattern(doc, node) { return l.weave_of(doc, mut s, node, p, strength) }
@@ -307,7 +311,7 @@ fn Layout.shade_of(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node:
 /// In a page without a drawing around it, the name means nothing.
 fn is_pattern(doc: cyclops.dom.Document, node: u64) -> bool { is_shape(doc, node) && doc.nodes[node].name == "pattern" }
 
-/// The tile of a `pattern`, painted once and repeated both ways.
+/// The tile of a `pattern`, repeated both ways. It is painted once for all shapes where it looks the same.
 fn Layout.weave_of(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node: u64, p: cyclops.paint.Path, strength: f64) -> Option<cyclops.paint.Ink> {
     // One that fills itself paints nothing there, and few are worth painting inside each other.
     if strength <= 0.0 || s.weaving.contains(node) || s.weaving.len() >= 4 { return .None }
@@ -341,10 +345,19 @@ fn Layout.weave_of(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node:
     let back = to.inverse()?
     // Numbers without sense lead to places that no pixel has.
     for n in [back.a, back.b, back.c, back.d, back.e, back.f] { if !(std.f64.abs(n) < 1000000000000.0) { return .None } }
+    // Not where it is: the same tile may begin elsewhere for another shape.
+    let about: Vec<f64> = [columns, rows, width, height, strength, m.a, m.b, m.c, m.d, if is_share { b.width } else { 0.0 }, if is_share { b.height } else { 0.0 }]
+    let known = s.tile_like(node, about)
+    if known != NIL { return s.lend(known, to) }
     let holder = all[0]
     for one in all { if [c for c in doc.children(one) if doc.is_element(c)].len() > 0 { holder = one; break } }
     let window = holder_of(doc, all, "viewBox")
     let inner = if window != NIL { view_box(doc, window, Rect { x: 0.0, y: 0.0, width, height }) } else if is_share { cyclops.paint.scaled(b.width, b.height) } else { cyclops.paint.STILL }
+    l.copies += 1
+    if !l.affords(columns * rows * LAYER_EFFORT) {
+        l.copies -= 1
+        return .None
+    }
     let before = s.m
     let page = std.mem.replace(mut s.canvas, cyclops.paint.Canvas.new(columns.to_u64(), rows.to_u64(), cyclops.css.CLEAR))
     s.m = cyclops.paint.scaled(columns / width, rows / height).after(inner)
@@ -355,9 +368,22 @@ fn Layout.weave_of(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, node:
     if strength < 1.0 { s.canvas.close_layer() }
     let _ = s.weaving.try_pop()
     s.m = before
+    l.copies -= 1
     let tile = std.mem.replace(mut s.canvas, move page)
-    let picture = cyclops.paint.Picture { width: tile.width, height: tile.height, pixels: tile.pixels.clone() }
-    .Some(.Picture(picture.pattern(to, true, true)?))
+    let picture = cyclops.paint.Picture { width: tile.width, height: tile.height, pixels: tile.pixels.clone() }.pattern(to, true, true)?.picture
+    let inside = s.weaving.clone()
+    s.keep_tile(Tile { node, inside, about, pixels: picture.pixels.len(), picture })
+    s.lend(s.tiles.len() - 1, to)
+}
+
+/// Takes the picture of a tile to fill one shape. `fill_shape` brings it back. `to` leads from the pixels of
+/// the tile as it was painted to the canvas; what is kept may be a smaller copy.
+fn Scene.lend(mut s: Scene, i: u64, to: cyclops.paint.Matrix) -> Option<cyclops.paint.Ink> {
+    let (columns, rows) = (s.tiles[i].about[0], s.tiles[i].about[1])
+    let back = to.after(cyclops.paint.scaled(columns / s.tiles[i].picture.width.to_f64(), rows / s.tiles[i].picture.height.to_f64())).inverse()?
+    let picture = std.mem.replace(mut s.tiles[i].picture, cyclops.paint.Picture { width: 0, height: 0, pixels: [] })
+    s.lent = i
+    .Some(.Picture(cyclops.paint.Pattern { picture, back, repeats_x: true, repeats_y: true }))
 }
 
 /// How shapes in a pattern are painted: as the groups around the pattern say, not the shape that it fills.

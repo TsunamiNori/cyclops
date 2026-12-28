@@ -13,6 +13,7 @@ pub fn Vm.paint_frame(mut vm: Vm, tree: u64, mut fonts: cyclops.paint.Fonts, are
 /// Paints a part of the page as the last layout has it.
 pub fn Vm.paint(mut vm: Vm, mut fonts: cyclops.paint.Fonts, area: cyclops.layout.Rect, scale: f64, ground: cyclops.css.Color) -> cyclops.paint.Canvas needs { std.sys.Fs } {
     vm.layout.load_fonts(vm.document, mut fonts)
+    vm.layout.begin_effort()
     let canvas = vm.layout.paint(vm.document, mut fonts, area, scale, ground)
     vm.layout.tidy_photos()
     fonts.tidy()
@@ -37,6 +38,7 @@ const POINTS: f64 = 0.75
 /// The page as a PDF. It must have been laid out as wide as the paper has room.
 pub fn Vm.print(mut vm: Vm, mut fonts: cyclops.paint.Fonts, paper: Paper) -> Vec<u8> needs { std.sys.Fs } {
     vm.layout.load_fonts(vm.document, mut fonts)
+    vm.layout.begin_effort()
     let file = cyclops.paint.Pdf.new()
     let at = 0
     while at < paper.parts.len() {

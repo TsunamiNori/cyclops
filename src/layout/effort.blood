@@ -1,0 +1,80 @@
+/// What copies in drawings may cost.
+///
+/// A `use` can name a group of a hundred others that do the same, and so can what fills a `pattern`. Five such
+/// steps are a few lines of text and ten billion shapes. So everything that is there only as a copy is paid
+/// for, by the shape and by the pixel, and when nothing is left the remaining copies are left out. We count
+/// and look at no clock: a page has to look the same each time. What the page itself holds is never left out.
+namespace cyclops.layout
+
+/// In pixels of one plain colour. All of it takes some seconds.
+pub const EFFORT: f64 = 1000000000.0
+/// For one shape, whatever its size. About 230,000 of them are too many.
+const SHAPE_EFFORT: f64 = 4000.0
+/// For a corner of an outline.
+const CORNER_EFFORT: f64 = 40.0
+/// For a pixel of a gradient or a picture, of a layer, and of a new tile.
+const SHADE_EFFORT: f64 = 8.0
+const LAYER_EFFORT: f64 = 4.0
+
+/// Pays for a part of a copy. If nothing is left it is not to be made.
+fn Layout.affords(mut l: Layout, cost: f64) -> bool {
+    if l.copies == 0 { return true }
+    if l.effort <= 0.0 { return false }
+    if cost > 0.0 { l.effort -= cost }
+    true
+}
+
+/// Pays for the search for an element by its name, which goes through the whole page.
+fn Layout.affords_search(mut l: Layout, doc: cyclops.dom.Document) -> bool { l.affords(doc.nodes.len().to_f64() * 2.0) }
+
+/// Every sheet of paper gets a little more, so that copies on the first do not take all from the last.
+fn Layout.rest(mut l: Layout) { l.effort = std.f64.max(l.effort, EFFORT / 16.0) }
+
+/// For a new picture, or a new question about a drawing.
+pub fn Layout.begin_effort(mut l: Layout) {
+    l.effort = EFFORT
+    l.copies = 0
+}
+
+/// Fills a shape of a drawing, which is on the canvas already, and puts a tile back that was taken for it.
+fn Layout.fill_shape(mut l: Layout, mut s: Scene, p: cyclops.paint.Path, move ink: cyclops.paint.Ink, even_odd: bool) {
+    let is_paid = l.copies == 0
+    if !is_paid {
+        let corners: u64 = 0
+        for line in p.outlines { corners += line.len() }
+        let area = s.canvas.area()
+        let b = p.bounds() ?? cyclops.paint.Rect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }
+        let width = std.f64.max(0.0, std.f64.min(b.x + b.width, area.x + area.width) - std.f64.max(b.x, area.x))
+        let height = std.f64.max(0.0, std.f64.min(b.y + b.height, area.y + area.height) - std.f64.max(b.y, area.y))
+        is_paid = l.affords(corners.to_f64() * CORNER_EFFORT + width * height * (if ink is .Plain(_) { 1.0 } else { SHADE_EFFORT }))
+    }
+    if is_paid { s.canvas.fill(p, ink, even_odd) }
+    if s.lent != NIL {
+        if move ink is .Picture(pattern) { s.tiles[s.lent].picture = pattern.picture }
+        s.lent = NIL
+    }
+}
+
+/// The painted tile of a `pattern`, and all that it depends on. While it fills a shape the picture is not here.
+struct Tile { node: u64, inside: Vec<u64>, about: Vec<f64>, picture: cyclops.paint.Picture, pixels: u64 }
+
+/// How many pixels of tiles are kept while a page is painted, 32 MB, and how many tiles.
+const TILE_PIXELS: u64 = 8388608
+const MOST_TILES: u64 = 64
+
+/// Which of the tiles this is, or `NIL`.
+fn Scene.tile_like(s: Scene, node: u64, about: Vec<f64>) -> u64 {
+    for i in 0..s.tiles.len() { if s.tiles[i].node == node && s.tiles[i].about == about && s.tiles[i].inside == s.weaving { return i } }
+    NIL
+}
+
+/// Keeps a tile, and lets the oldest go if they get too many.
+fn Scene.keep_tile(mut s: Scene, move tile: Tile) {
+    let all = tile.pixels
+    for t in s.tiles { all += t.pixels }
+    while s.tiles.len() > 0 && (all > TILE_PIXELS || s.tiles.len() >= MOST_TILES) {
+        all -= s.tiles[0].pixels
+        let _ = try s.tiles.remove(0)
+    }
+    s.tiles.push(move tile)
+}

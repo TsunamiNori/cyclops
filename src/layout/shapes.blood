@@ -40,10 +40,14 @@ pub fn Layout.way_from(mut l: Layout, doc: cyclops.dom.Document, node: u64) -> O
 }
 
 /// The box around a shape or a group in its own numbers, without its stroke.
-pub fn Layout.shape_box(mut l: Layout, doc: cyclops.dom.Document, node: u64) -> Option<Rect> { if is_shape(doc, node) { l.box_around(doc, node, 0) } else { .None } }
+pub fn Layout.shape_box(mut l: Layout, doc: cyclops.dom.Document, node: u64) -> Option<Rect> {
+    if !is_shape(doc, node) { return .None }
+    l.begin_effort()
+    l.box_around(doc, node, 0)
+}
 
 fn Layout.box_around(mut l: Layout, doc: cyclops.dom.Document, node: u64, depth: u64) -> Option<Rect> {
-    if depth > 40 { return .None }
+    if depth > 40 || !l.affords(SHAPE_EFFORT) { return .None }
     let em = l.styles.font_size(doc, node)
     match doc.nodes[node].name {
         "g" | "a" | "switch" | "svg" | "symbol" | "defs" | "clipPath" | "mask" | "marker" => {
@@ -55,9 +59,12 @@ fn Layout.box_around(mut l: Layout, doc: cyclops.dom.Document, node: u64, depth:
             all
         },
         "use" => {
-            let found = l.target_of(doc, node)
+            let found = if l.affords_search(doc) { l.target_of(doc, node) } else { NIL }
             if found == NIL || depth > 20 { return .None }
-            let r = l.box_around(doc, found, depth + 1)?
+            l.copies += 1
+            let around = l.box_around(doc, found, depth + 1)
+            l.copies -= 1
+            let r = around?
             let m = cyclops.paint.moved(l.number_of(doc, node, "x", em), l.number_of(doc, node, "y", em)).after(l.turn_of(doc, found))
             .Some(mapped_box(m, r))
         },
@@ -104,6 +111,7 @@ pub fn Layout.drawn_box(mut l: Layout, doc: cyclops.dom.Document, node: u64) -> 
         at = doc.above(at)
     }
     let m = l.way_from(doc, node)?
+    l.begin_effort()
     .Some(mapped_box(m, l.box_around(doc, node, 0) ?? Rect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 }))
 }
 
@@ -135,6 +143,7 @@ pub fn Layout.along(mut l: Layout, doc: cyclops.dom.Document, node: u64, far: f6
 
 /// The shapes of a drawing that are under a point of the page, the lowest first.
 fn Layout.hit_drawing(mut l: Layout, doc: cyclops.dom.Document, node: u64, at: (f64, f64), mut found: Vec<u64>) {
+    l.begin_effort()
     let pen = l.pen_of(doc, node, first_pen(l.styles.font_size(doc, node)))
     let .Some(back) = view_box(doc, node, l.drawing_room(doc, node)).inverse() else { return }
     l.hit_shapes(doc, node, pen, back.at(at.0, at.1), mut found, 0)

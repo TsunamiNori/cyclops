@@ -142,11 +142,11 @@ fn Layout.paint_letters(mut l: Layout, doc: cyclops.dom.Document, mut s: Scene, 
     let traced = s.fonts.trace(mut l.styles.fonts, cyclops.paint.Line { letters: label.letters.clone(), face, joins: label.type.spacing == 0.0, size, x, y, width, color: pen.color }, m)
     if traced.outlines.is_empty() { return }
     let p = traced.mapped(back)
-    if l.ink_of(doc, mut s, pen.fill, pen, pen.fill_strength, p) is .Some(ink) { s.canvas.fill(traced, ink, false) }
+    if l.ink_of(doc, mut s, pen.fill, pen, pen.fill_strength, p) is .Some(ink) { l.fill_shape(mut s, traced, move ink, false) }
     if pen.width > 0.0 { if l.ink_of(doc, mut s, pen.stroke, pen, pen.stroke_strength, p) is .Some(ink) {
         let closes = [true for _ in p.outlines]
         let near = 0.2 / std.f64.max(s.m.size(), 0.0001)
         let line = p.stroked(cyclops.paint.Pencil { width: pen.width, joint: pen.joint, tip: pen.tip }, closes, near)
-        s.canvas.fill(line.mapped(s.m), ink, false)
+        l.fill_shape(mut s, line.mapped(s.m), move ink, false)
     } }
 }
