@@ -2943,7 +2943,7 @@ const computedValue = (e, name, pseudo) => {
     return computedColor(v, current) ?? colorOf(v) ?? v;
   }
   if (/^border-\w+-width$/.test(name) && /^(none|hidden)$/.test(specified(e, name.replace("width", "style")))) return "0px";
-  if (name === "line-height") { if (/^[\d.]+$/.test(v)) return show(v * size()); const n = lengthOf(v, size(), size()); return n === null ? v : show(n); }
+  if (name === "line-height") { if (/^[\d.]+$/.test(v)) return show(v * size()); const n = lengthOf(v, size(), size()); return n === null ? v : show(/\)$/.test(v) && !/\d[%a-z]/i.test(v) ? n * size() : n); }
   if (name === "font-weight") return { bold: "700", normal: "400", bolder: "700", lighter: "100" }[v] ?? v;
   if (/^(transition|animation)-(duration|delay)$/.test(name)) return split(v, ",").map((x) => { x = x.trim(); return IS_TIME.test(x) ? +(parseFloat(x) * (x.endsWith("ms") ? 0.001 : 1)).toPrecision(6) + "s" : x; }).join(", ");
   if (name === "container") return containerText(LONG[name].map((n) => computedValue(e, n, "")));

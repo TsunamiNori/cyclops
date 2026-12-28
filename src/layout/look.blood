@@ -223,6 +223,14 @@ fn Styles.is_item(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> bool {
     at != NIL && s.words.text(s.specified(doc, at, P_DISPLAY)) is "flex" | "inline-flex" | "grid" | "inline-grid"
 }
 
+/// Whether a sum such as `calc(3 / 2)` is without any unit.
+fn is_factor(text: str) -> bool {
+    let src: [u8] = text
+    if src.len == 0 || src[src.len - 1] != ')' { return false }
+    for i in 1..src.len { if src[i - 1] >= '0' && src[i - 1] <= '9' && (src[i] == '%' || cyclops.css.is_ident(src[i]) && !(src[i] >= '0' && src[i] <= '9')) && src[i] != '-' { return false } }
+    true
+}
+
 fn Styles.read_look(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> Look {
     let size = s.font_size(doc, node)
     let type = s.type_of(doc, node, size)
@@ -235,6 +243,7 @@ fn Styles.read_look(mut s: Styles, doc: cyclops.dom.Document, node: u64) -> Look
     let line_height = if line == V_NORMAL { normal_line(type) } else {
         match s.words.length(line) {
             .Of(n, unit) if unit is .Px && number_end(s.words.texts[line.to_u64()], 0) == s.words.texts[line.to_u64()].len() => n * size,
+            _ if is_factor(s.words.texts[line.to_u64()]) => either(s.pixels(doc, line, size, size) * size, normal_line(type)),
             _ => either(s.pixels(doc, line, size, size), normal_line(type)),
         }
     }

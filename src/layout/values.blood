@@ -173,7 +173,7 @@ fn piece(name: str, plain: str) -> str {
     if name.starts_with("grid-") { return grid_piece(name, plain) }
     if name.starts_with("transition-") || name.starts_with("animation-") { return motion_piece(name, plain) }
     let parts = cyclops.css.split(plain, ' ')
-    if parts.len() < 2 && !(name is "font-size" | "line-height") { return plain.clone() }
+    if parts.len() < 2 { return plain.clone() }
     if name.starts_with("border-") || name.starts_with("outline-") {
         for p in parts {
             let is_style = is_line_style(p)
