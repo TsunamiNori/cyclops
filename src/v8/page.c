@@ -10,13 +10,14 @@
 #include <string.h>
 #include <time.h>
 
+#define USUAL_LANGUAGE "en-US"
 static X *platform;
 uint64_t cyv8_open(uint64_t most_memory, bool is_model);
 static __thread Page *inside; /* whose isolate this thread has entered */
 
 void cyv8_start(const char *flags) {
   v8__V8__SetFlagsFromString(flags, strlen(flags));
-  icu_set_default_locale("en-US"); /* what `navigator.language` says as well */
+  icu_set_default_locale(USUAL_LANGUAGE); /* what `navigator.language` says as well */
   v8__V8__InitializePlatform(platform = v8__Platform__NewDefaultPlatform(1, false));
   v8__V8__Initialize();
   find_image();
@@ -30,6 +31,25 @@ Page *page_in(uint64_t page) {
     inside = p;
   }
   return p;
+}
+
+/* The language of numbers and dates that a script names none for. V8 asks for it once per isolate and then
+ * remembers, but whom it asks is there for the whole program. So one page at a time changes that, has V8
+ * ask, and puts it back. A name is at most as long as a `std::string` holds without memory of its own. */
+static pthread_mutex_t speaking = PTHREAD_MUTEX_INITIALIZER;
+static void learn_language(X *isolate, const char *name) {
+  pthread_mutex_lock(&speaking);
+  icu_set_default_locale(name);
+  v8__Isolate__ForgetLocale(isolate);
+  (void)v8__Isolate__GetLocale(isolate);
+  icu_set_default_locale(USUAL_LANGUAGE);
+  pthread_mutex_unlock(&speaking);
+}
+void cyv8_speak(uint64_t page, const char *name, size_t len) {
+  char text[23] = USUAL_LANGUAGE;
+  if (len >= sizeof text) return;
+  if (len) { memcpy(text, name, len); text[len] = 0; }
+  learn_language(page_in(page)->isolate, text);
 }
 
 /* Turns */
@@ -223,6 +243,7 @@ uint64_t cyv8_open(uint64_t most_memory, bool is_model) {
   page_in((uint64_t)p);
   v8__Isolate__SetMicrotasksPolicy(p->isolate, 0);
   v8__Isolate__SetPromiseRejectCallback(p->isolate, on_rejection);
+  if (!is_model) learn_language(p->isolate, USUAL_LANGUAGE);
   listen_for_modules(p);
   v8__Isolate__AddNearHeapLimitCallback(p->isolate, nearly_full, p);
   v8__Isolate__AddGCPrologueCallback(p->isolate, before_collecting, p, 7);

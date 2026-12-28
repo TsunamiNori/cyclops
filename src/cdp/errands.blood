@@ -40,7 +40,7 @@ pub struct Hired {
     pub rules: Rules
 }
 
-pub struct Rules { pub user_agent: str, pub headers: Vec<(str, str)>, pub blocked: Vec<str>, pub is_offline: bool }
+pub struct Rules { pub user_agent: str, pub language: str, pub headers: Vec<(str, str)>, pub blocked: Vec<str>, pub is_offline: bool }
 
 /// A question that waits for the workers. `parts` is what is known so far.
 priv struct Inquiry { number: u64, client: u64, session: str, command: i64, what: str, page: str, before: str, parts: Vec<str>, waits_for: u64, until: u64 }
@@ -53,11 +53,12 @@ pub fn is_same_job(a: cyclops.page.Maker, b: cyclops.page.Maker) -> bool { a.tab
 /// The rules of the page in tab `i`.
 fn Browser.rules(b: Browser, i: u64) -> Rules {
     let tab: view cyclops.page.Tab = b.targets[i].tab
-    Rules { user_agent: tab.user_agent.clone(), headers: tab.headers.clone(), blocked: tab.blocked.clone(), is_offline: tab.is_offline }
+    Rules { user_agent: tab.user_agent.clone(), language: tab.language.clone(), headers: tab.headers.clone(), blocked: tab.blocked.clone(), is_offline: tab.is_offline }
 }
 
 fn Browser.take_rules(mut b: Browser, i: u64, rules: Rules) {
     b.targets[i].tab.user_agent = rules.user_agent.clone()
+    b.targets[i].tab.language = rules.language.clone()
     b.targets[i].tab.headers = rules.headers.clone()
     b.targets[i].tab.blocked = rules.blocked.clone()
     b.targets[i].tab.is_offline = rules.is_offline

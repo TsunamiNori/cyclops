@@ -162,6 +162,8 @@ pub struct Tab {
     pub user_agent: str = ""
     /// For `navigator`: a JSON object.
     pub agent: str = "{}"
+    /// The language of numbers and dates, if a client wants another one.
+    pub language: str = ""
     /// Size and colours of the window: a JSON object.
     pub view: str = "{}"
     pub headers: Vec<(str, str)> = []
@@ -290,6 +292,7 @@ pub fn Tab.new(id: u64, context: u64) -> Tab needs { std.sys.Clock, cyclops.js.E
 pub fn Tab.wake(mut tab: Tab) needs { std.sys.Clock, std.sys.Random, cyclops.js.Engine } {
     if !tab.is_bare { return }
     tab.vm = machine(cyclops.html.parse(BLANK), "about:blank")
+    if !tab.language.is_empty() { tab.vm.speak(tab.language) }
     tab.started = std.sys.Clock.now()
     tab.is_bare = false
     tab.show_agent()
@@ -301,6 +304,12 @@ priv fn Tab.who(tab: Tab) -> str { "\"userAgent\":${cyclops.js.quote(cyclops.USE
 
 /// Tells the page that is open who the browser is.
 pub fn Tab.show_agent(mut tab: Tab) needs { cyclops.js.Engine } { if !tab.is_bare { tab.hook("agent", ["{${tab.who()}}"]) } }
+
+/// Changes the language of numbers and dates, now and for the pages to come.
+pub fn Tab.set_language(mut tab: Tab, language: str) needs { cyclops.js.Engine } {
+    tab.language = language.clone()
+    tab.vm.speak(language)
+}
 
 priv fn machine(move page: cyclops.dom.Document, url: str, memory: u64 = cyclops.js.PAGE_MEMORY) -> cyclops.js.Vm needs { std.sys.Clock, std.sys.Random, cyclops.js.Engine } {
     let seed = try { std.sys.Random.bytes(32)? } catch { _ => std.Vec.filled(32u64, 0u8) }
@@ -452,6 +461,7 @@ priv fn Tab.commit(mut tab: Tab, mut shared: Shared, move arrival: Arrival)
         start
     }
     tab.vm = machine(move page, arrival.url, if tab.is_frame() || tab.is_worker() { FRAME_MEMORY } else { cyclops.js.PAGE_MEMORY })
+    if !tab.language.is_empty() { tab.vm.speak(tab.language) }
     tab.url = arrival.url.clone()
     if arrival.visit.cage is .Some(c) { tab.cage = c }
     if !arrival.is_done { tab.vm.reader = .Some(move reader) } else if !is_xml && !tab.is_worker() { tab.vm.source = source.clone() }

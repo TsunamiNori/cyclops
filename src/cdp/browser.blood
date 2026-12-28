@@ -295,6 +295,7 @@ pub fn Browser.new_tab(mut b: Browser, context: u64, maker: Option<cyclops.page.
         let from: view cyclops.page.Tab = b.targets[o].tab
         tab.user_agent = from.user_agent.clone()
         tab.agent = from.agent.clone()
+        tab.language = from.language.clone()
         tab.view = from.view.clone()
         tab.cage = from.cage
         if m.is_frame || m.is_worker {

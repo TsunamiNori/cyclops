@@ -184,6 +184,14 @@ const cases = {
     await p.send("Emulation.setUserAgentOverride", { userAgent: "Mine/1", platform: "Moon" }); same(await who(), "Mine/1 on Moon", "after the wish");
     await p.send("Emulation.setUserAgentOverride", { userAgent: "" }); same(await who(), usual, "after taking it back");
   },
+  async "numbers and dates in the language that a client wants"(b, c) {
+    const say = "[(1234.5).toLocaleString(), new Intl.DateTimeFormat().resolvedOptions().locale, navigator.language].join(' ')", usual = "1,234.5 en-US en-US", wanted = "1.234,5 vi-VN en-US";
+    const p = await c.page(), other = await c.page(); same(await p.run(say), usual, "before"); await p.send("Emulation.setLocaleOverride", { locale: "vi-VN" });
+    same([await p.run(say), await other.run(say), await (await c.page()).run(say)], [wanted, usual, usual], "here, in another tab and in a new one");
+    await p.send("Page.navigate", { url: site + "/" }); await until(async () => (await p.run("document.readyState")) === "complete" && (await p.run("location.pathname")) === "/", "the page"); same(await p.run(say), wanted, "the next page");
+    same(await p.run(`new Promise((d) => { new Worker(URL.createObjectURL(new Blob(["postMessage(" + ${JSON.stringify(say)} + ")"]))).onmessage = (e) => d(e.data); })`), wanted, "a worker");
+    check((await p.raw("Emulation.setLocaleOverride", { locale: "no such one!" })).error, "nonsense was accepted"); await p.send("Emulation.setLocaleOverride", {}); same(await p.run(say), usual, "after taking it back");
+  },
   async "what does not exist is refused"(b, c) {
     for (const [method, params, session] of [["Runtime.evaluate", { expression: "1" }, "5E550000000000000000990000000001"], ["Runtime.evaluate", { expression: "1" }, "nonsense"], ["Target.attachToTarget", { targetId: "7AB00000000000000000990000000001", flatten: true }], ["Target.closeTarget", { targetId: "x" }], ["No.such", {}]])
       check((await c.raw(method, params, session)).error, `${method} ${JSON.stringify(params)} was accepted`);
