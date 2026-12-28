@@ -448,7 +448,11 @@ host.setHook("command", (method, json, ticket) => {
   if (looksAtPictures(method, json) && host.awaitImages(() => { world = own; const text = carryOut(method, json, ticket); if (text) host.request("reply", JSON.stringify({ ticket, text })); })) { world = undefined; return ""; }
   return carryOut(method, json, ticket);
 });
-const carryOut = (method, json, ticket) => {
+/** While a dialog is open, commands go on, and what they are for is not what the script that waits was for. */
+const dialog = host.dialog; host.dialog = (...about) => { const own = world; try { return dialog(...about); } finally { world = own; } };
+/** The answer to a command, or `""` if it comes later: when a promise is settled, or because a dialog has kept it waiting. */
+const carryOut = (method, json, ticket) => { const before = host.waited, text = perform(method, json, ticket); if (!text || host.waited === before) return text; host.request("reply", JSON.stringify({ ticket, text })); return ""; };
+const perform = (method, json, ticket) => {
   const run = COMMANDS[method]; if (run === undefined) { world = undefined; return null; }
   try { const p = JSON.parse(json); if (method.startsWith("Input.") && passOn(method, p)) return '{"result":{}}'; const r = run(p, ticket); return r === undefined ? "" : JSON.stringify({ result: r }); }
   catch (e) { if (e instanceof Refused) return JSON.stringify({ error: { code: e.code, message: e.message } }); return JSON.stringify({ error: { code: -32000, message: String(e?.message ?? e) } }); }

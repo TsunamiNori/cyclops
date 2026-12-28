@@ -69,10 +69,10 @@ const readAs = (what) => {
 
 // Doing
 
-/** The page asks something (`confirm`) or says it (`alert`): nobody sits in front of it, so this is told. */
+/** The page asks something (`confirm`) or says it (`alert`): nobody sits in front of it, so it does not wait, and this is told. */
 const said = []; let accepts = false; const dialog = host.dialog;
 host.dialog = (type, message, preset) => {
-  if (accepts) host.answerDialog(true, preset);
+  host.answerDialog(accepts, preset);
   const answer = dialog(type, message, preset); if (said.length < 10) said.push(type === "alert" ? `The page says: ${short(message, 500)}` : `The page asks: ${short(message, 500)} (${accepts ? "answered yes" : "answered no; to say yes, do it again with accept"})`); return answer;
 };
 const holds = (e, inner) => { for (let p = inner; p !== null && p !== undefined; p = above(p)) if (p === e) return true; return false; };

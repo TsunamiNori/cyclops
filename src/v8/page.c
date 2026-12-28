@@ -72,8 +72,11 @@ static void life(void *about) { for (Page *p = about;; fiber_leave(&p->fiber)) o
 
 /* The script waits here for Blood. Answers false if it is to fail with `out`. */
 bool ask_blood(Page *p, const X **out) {
+  bool rests = p->what == WAITS;
   for (;;) {
+    if (rests) watch_rest(p);
     fiber_leave(&p->fiber);
+    if (rests) watch_go_on(p);
     if (p->command.kind == ANSWER) break;
     obey(p);
   }

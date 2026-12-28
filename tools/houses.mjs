@@ -169,6 +169,18 @@ const cases = {
     check((await (await get("/json/list")).json()).some((x) => x.id === t.id && x.url.endsWith("/new")), "not in the list");
     await get(`/json/close/${t.id}`); await until(async () => !(await (await get("/json/list")).json()).some((x) => x.id === t.id), "the end of the tab"); d.close();
   },
+  async "a dialog waits for its answer"(b, c) {
+    const p = await c.page(site + "/"), other = await c.page(site + "/"), told = () => c.events.filter((e) => e.sessionId === p.sessionId && e.method.startsWith("Page.javascriptDialog")).map((e) => e.method.slice(21)), say = (accept, promptText) => p.send("Page.handleJavaScriptDialog", { accept, promptText });
+    const shown = (n) => until(() => told().filter((x) => x === "Opening").length === n, `dialog ${n}`); await until(() => p.run("document.readyState === 'complete' && location.pathname === '/'"), "the page"); await p.run(`window.log = []; c.style = "position:fixed;margin:0;left:0;top:0;width:99px;height:99px"; c.onclick = () => { log.push(confirm("sure?"), prompt("name?", "x"), prompt("name?"), alert("done")); }; 0`); await p.send("Page.bringToFront");
+    await p.send("Input.dispatchMouseEvent", { type: "mousePressed", x: 9, y: 9, button: "left", clickCount: 1 }); let isDone = false; const click = p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: 9, y: 9, button: "left", clickCount: 1 }).then(() => { isDone = true; });
+    await shown(1); await pause(50); same([isDone, told(), await other.run("1 + 1")], [false, ["Opening"], 2], "while it is open"); await say(true); await shown(2); await say(true, "Ann"); await shown(3); await say(false, "no"); await shown(4); await say(true); await click;
+    same(await p.run("log"), [true, "Ann", null, null], "the answers"); same(told().length, 8, "events"); check((await p.raw("Page.handleJavaScriptDialog", { accept: true })).error, "an answer to nothing was taken");
+    const later = p.run(`new Promise((d) => setTimeout(() => d([confirm("a"), confirm("b")])))`); await shown(5); await say(false); await shown(6); await say(true); same(await later, [false, true], "in a timer");
+    const asked = p.run(`confirm("c") && document.title`); await shown(7); await say(true); same(await asked, "/", "in a command");
+  },
+  async "nobody is there to answer a dialog"(b, c) {
+    const p = await c.page(site + "/"); await p.send("Page.disable"); same(await p.run("[confirm(1), prompt(2), alert(3)]"), [false, null, null], "answers");
+  },
   async "more tabs than houses"(b, c) {
     const pages = []; for (let i = 0; i < 100; i++) pages.push(await c.page()); same(await Promise.all(pages.map((p, i) => p.run(`${i} * 2`))), pages.map((_, i) => i * 2), "answers");
     for (const p of pages) await c.send("Target.closeTarget", { targetId: p.targetId }); same((await c.send("Target.getTargets")).targetInfos.filter((t) => t.type === "page").length, 1, "tabs left");

@@ -129,9 +129,10 @@ const deliver = host.deliverTo = (to) => host.fromCaller((from, data, target = "
   if (target !== "*" && target !== "/" && !host.isOwn(String(target))) return;
   const source = host.windowSeen?.(from) ?? window; host.setTimer(() => host.fire(to, "message", { data: v, origin, source, ports }, window.MessageEvent), 0, false);
 }, "postMessage");
-/** Nobody is there to answer. The debugger is told, and may say in advance what the answer is. */
-const answers = []; host.answerDialog = (accept, text) => { answers.push({ accept, text }); }; host.setHook("dialogAnswer", host.answerDialog);
-host.dialog = (type, message, preset = "") => { if (isKept(document, NOT.dialogs, `${type}()`)) return type === "confirm" ? false : type === "prompt" ? null : undefined; const a = answers.shift(); ask("dialog", { type, message, defaultPrompt: preset, handled: a !== undefined }); if (type === "alert") return undefined; return type === "confirm" ? a?.accept ?? false : a?.accept ? a.text ?? preset : null; };
+/** Nobody sits in front of the page. The script waits until a client has answered, or hears `false` at once if there is none. Whoever works with the page from inside may say in advance what the answer is. */
+let next; host.answerDialog = (accept, text) => { next = { accept, text }; }; host.waited = 0;
+const answered = (about) => { const a = next; next = undefined; if (a !== undefined) { ask("dialog", { ...about, handled: true, accept: a.accept }); return a; } const id = ask("dialog", about, undefined, (what, said) => host.unpark(said)), said = host.park(id); if (said === false) { ask("dialogMissed", {}); return undefined; } host.waited++; return said; };
+host.dialog = (type, message, preset = "") => { if (isKept(document, NOT.dialogs, `${type}()`)) return type === "confirm" ? false : type === "prompt" ? null : undefined; const a = answered({ type, message, defaultPrompt: preset }); if (type === "alert") return undefined; return type === "confirm" ? a?.accept ?? false : a?.accept ? a.text ?? preset : null; };
 
 // What the window looks like
 

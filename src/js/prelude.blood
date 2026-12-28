@@ -7138,9 +7138,10 @@ const deliver = host.deliverTo = (to) => host.fromCaller((from, data, target = "
   if (target !== "*" && target !== "/" && !host.isOwn(String(target))) return;
   const source = host.windowSeen?.(from) ?? window; host.setTimer(() => host.fire(to, "message", { data: v, origin, source, ports }, window.MessageEvent), 0, false);
 }, "postMessage");
-/** Nobody is there to answer. The debugger is told, and may say in advance what the answer is. */
-const answers = []; host.answerDialog = (accept, text) => { answers.push({ accept, text }); }; host.setHook("dialogAnswer", host.answerDialog);
-host.dialog = (type, message, preset = "") => { if (isKept(document, NOT.dialogs, `${type}()`)) return type === "confirm" ? false : type === "prompt" ? null : undefined; const a = answers.shift(); ask("dialog", { type, message, defaultPrompt: preset, handled: a !== undefined }); if (type === "alert") return undefined; return type === "confirm" ? a?.accept ?? false : a?.accept ? a.text ?? preset : null; };
+/** Nobody sits in front of the page. The script waits until a client has answered, or hears `false` at once if there is none. Whoever works with the page from inside may say in advance what the answer is. */
+let next; host.answerDialog = (accept, text) => { next = { accept, text }; }; host.waited = 0;
+const answered = (about) => { const a = next; next = undefined; if (a !== undefined) { ask("dialog", { ...about, handled: true, accept: a.accept }); return a; } const id = ask("dialog", about, undefined, (what, said) => host.unpark(said)), said = host.park(id); if (said === false) { ask("dialogMissed", {}); return undefined; } host.waited++; return said; };
+host.dialog = (type, message, preset = "") => { if (isKept(document, NOT.dialogs, `${type}()`)) return type === "confirm" ? false : type === "prompt" ? null : undefined; const a = answered({ type, message, defaultPrompt: preset }); if (type === "alert") return undefined; return type === "confirm" ? a?.accept ?? false : a?.accept ? a.text ?? preset : null; };
 
 // What the window looks like
 
@@ -9203,7 +9204,11 @@ host.setHook("command", (method, json, ticket) => {
   if (looksAtPictures(method, json) && host.awaitImages(() => { world = own; const text = carryOut(method, json, ticket); if (text) host.request("reply", JSON.stringify({ ticket, text })); })) { world = undefined; return ""; }
   return carryOut(method, json, ticket);
 });
-const carryOut = (method, json, ticket) => {
+/** While a dialog is open, commands go on, and what they are for is not what the script that waits was for. */
+const dialog = host.dialog; host.dialog = (...about) => { const own = world; try { return dialog(...about); } finally { world = own; } };
+/** The answer to a command, or `""` if it comes later: when a promise is settled, or because a dialog has kept it waiting. */
+const carryOut = (method, json, ticket) => { const before = host.waited, text = perform(method, json, ticket); if (!text || host.waited === before) return text; host.request("reply", JSON.stringify({ ticket, text })); return ""; };
+const perform = (method, json, ticket) => {
   const run = COMMANDS[method]; if (run === undefined) { world = undefined; return null; }
   try { const p = JSON.parse(json); if (method.startsWith("Input.") && passOn(method, p)) return '{"result":{}}'; const r = run(p, ticket); return r === undefined ? "" : JSON.stringify({ result: r }); }
   catch (e) { if (e instanceof Refused) return JSON.stringify({ error: { code: e.code, message: e.message } }); return JSON.stringify({ error: { code: -32000, message: String(e?.message ?? e) } }); }
@@ -9310,10 +9315,10 @@ const readAs = (what) => {
 
 // Doing
 
-/** The page asks something (`confirm`) or says it (`alert`): nobody sits in front of it, so this is told. */
+/** The page asks something (`confirm`) or says it (`alert`): nobody sits in front of it, so it does not wait, and this is told. */
 const said = []; let accepts = false; const dialog = host.dialog;
 host.dialog = (type, message, preset) => {
-  if (accepts) host.answerDialog(true, preset);
+  host.answerDialog(accepts, preset);
   const answer = dialog(type, message, preset); if (said.length < 10) said.push(type === "alert" ? `The page says: ${short(message, 500)}` : `The page asks: ${short(message, 500)} (${accepts ? "answered yes" : "answered no; to say yes, do it again with accept"})`); return answer;
 };
 const holds = (e, inner) => { for (let p = inner; p !== null && p !== undefined; p = above(p)) if (p === e) return true; return false; };
