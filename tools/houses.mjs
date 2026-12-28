@@ -11,6 +11,8 @@ const server = createServer((q, r) => {
   r.setHeader("content-type", "text/html");
   if (q.url === "/set") r.setHeader("set-cookie", "from=server; Path=/");
   if (q.url === "/away") { r.statusCode = 302; r.setHeader("location", Buffer.from("/tới?q=ở").toString("latin1")); return r.end(); }
+  if (q.url === "/s.js") { r.setHeader("content-type", "text/javascript"); return r.end("document.title += ' file';"); }
+  if (q.url === "/scripts") return r.end(`<!doctype html><title>page</title><noscript><link rel=x></noscript><body onload="document.title += ' load'"><noscript><b id=n style="display:block;height:20px">no <i>scripts</i></b></noscript><script>document.title += " text"</script><script src="/s.js"></script><p id=c onclick="document.title += ' click'">p</p><iframe srcdoc="<script>parent.document.title += ' frame'</script>"></iframe>`);
   r.end(`<!doctype html><title>${q.url}</title><p id=c>${q.headers.cookie ?? "none"}</p>`);
 }).listen(0, "127.0.0.1");
 await new Promise((d) => server.on("listening", d));
@@ -228,6 +230,13 @@ const cases = {
     check(/^Mozilla\/5\.0 \(X11; .* Cyclops\/[\d.]+ on /.test(usual), usual);
     await p.send("Emulation.setUserAgentOverride", { userAgent: "Mine/1", platform: "Moon" }); same(await who(), "Mine/1 on Moon", "after the wish");
     await p.send("Emulation.setUserAgentOverride", { userAgent: "" }); same(await who(), usual, "after taking it back");
+  },
+  async "a client turns scripts off"(b, c) {
+    const p = await c.page(site + "/"), ask = "JSON.stringify([document.title, n?.offsetHeight, document.querySelectorAll('noscript i').length, document.querySelectorAll('noscript link').length])";
+    const go = async () => { await p.send("Page.navigate", { url: `${site}/scripts` }); await until(() => p.run("document.readyState === 'complete' && location.pathname === '/scripts'"), "the page"); await pause(100); await p.run("c.click(), 0"); return p.run(ask.replace("n?.", "document.getElementById('n')?.")); };
+    const usual = JSON.stringify(["page text file frame load click", null, 0, 0]); same(await go(), usual, "before"); await p.send("Emulation.setScriptExecutionDisabled", { value: true });
+    for (const when of ["without", "and again"]) same(await go(), JSON.stringify(["page", 20, 1, 1]), when); same(await p.run("matchMedia('(scripting: none)').matches"), true, "a client's own script");
+    await p.send("Emulation.setScriptExecutionDisabled", { value: false }); same(await go(), usual, "after");
   },
   async "numbers and dates in the language that a client wants"(b, c) {
     const say = "[(1234.5).toLocaleString(), new Intl.DateTimeFormat().resolvedOptions().locale, navigator.language].join(' ')", usual = "1,234.5 en-US en-US", wanted = "1.234,5 vi-VN en-US";

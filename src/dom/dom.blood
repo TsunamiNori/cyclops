@@ -50,6 +50,8 @@ pub struct Document {
     pub style_is_matched: bool
     /// Written for the browsers of the nineties, which had rules of their own.
     pub is_quirky: bool
+    /// No scripts run, so `<noscript>` is there to be seen.
+    pub is_mute: bool
     /// Documents in which that is the other way round.
     otherwise: Set<u64>
     /// Which of `:hover`, `:focus` and others hold for a node, as bits, see `cyclops.css.mood`.
@@ -99,7 +101,7 @@ const PLACES: u64 = 8
 const NEAR: u64 = 8
 
 pub fn Document.new() -> Document {
-    let doc = Document { nodes: [], changes: 0, style_is_matched: false, is_quirky: false, otherwise: std.Set.new(), shadows: Map.new(), hosts: Map.new(), declared: [], ghosts: Map.new(), states: Map.new(), contents: Map.new(), ids: Map.new(), names: std.Set.new(), rare: std.Set.new(), places: [], moods: Map.new(), watched: 0, unsettled: [], defined: std.Set.new(), raised: [], lively: [], foreign: std.Set.new(), twice: std.Set.new() }
+    let doc = Document { nodes: [], changes: 0, style_is_matched: false, is_quirky: false, is_mute: false, otherwise: std.Set.new(), shadows: Map.new(), hosts: Map.new(), declared: [], ghosts: Map.new(), states: Map.new(), contents: Map.new(), ids: Map.new(), names: std.Set.new(), rare: std.Set.new(), places: [], moods: Map.new(), watched: 0, unsettled: [], defined: std.Set.new(), raised: [], lively: [], foreign: std.Set.new(), twice: std.Set.new() }
     let _ = doc.add(.Document, "", "")
     doc
 }

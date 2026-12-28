@@ -27,24 +27,25 @@ pub struct Reader {
 }
 
 /// Reads the beginning of a page: once for the page, and once for the reader who goes on from there.
-pub fn read_start(source: str) -> (cyclops.dom.Document, Reader) {
-    let page = Reader.of("", false)
+pub fn read_start(source: str, runs_scripts: bool = true) -> (cyclops.dom.Document, Reader) {
+    let page = Reader.of("", false, runs_scripts)
     page.read(source)
-    let r = Reader.of(source, false)
+    let r = Reader.of(source, false, runs_scripts)
     r.read(r.source)
     r.names = [i for i in 0..r.document.nodes.len()]
     r.settle()
     let Reader { document, .. } = move page
+    document.is_mute = !runs_scripts
     (move document, move r)
 }
 
 /// A reader who has not begun. `source` is what the page was made of.
-pub fn Reader.of(source: str, is_all: bool) -> Reader {
-    Reader { b: page_builder(), document: cyclops.dom.Document.new(), names: [], parents: [], source: one_line_end(source), is_all, is_written: false, written: [], seams: [], writer: cyclops.dom.NIL, place: 0 }
+pub fn Reader.of(source: str, is_all: bool, runs_scripts: bool = true) -> Reader {
+    Reader { b: page_builder(runs_scripts), document: cyclops.dom.Document.new(), names: [], parents: [], source: one_line_end(source), is_all, is_written: false, written: [], seams: [], writer: cyclops.dom.NIL, place: 0 }
 }
 
-fn page_builder() -> Builder {
-    let b = Builder.new(cyclops.dom.ROOT, .Initial, true)
+fn page_builder(runs_scripts: bool) -> Builder {
+    let b = Builder.new(cyclops.dom.ROOT, .Initial, runs_scripts)
     b.takes_roots = true
     b
 }
@@ -199,7 +200,7 @@ fn Reader.go_to(mut r: Reader, script: u64) -> bool {
 
 /// Begins the page once more, with what scripts have written into it.
 fn Reader.replay(mut r: Reader, page: cyclops.dom.Document, told: Vec<(u64, str)>) {
-    r.b = page_builder()
+    r.b = page_builder(r.b.runs_scripts)
     r.document = cyclops.dom.Document.new()
     r.writer = cyclops.dom.NIL
     for (s, t) in told {

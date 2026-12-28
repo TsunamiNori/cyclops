@@ -394,7 +394,7 @@ fn Vm.dom_native(mut vm: Vm, f: DomFn, args: Args) -> Value needs { Engine } fai
             let source = vm.to_utf8(a)?
             let root = vm.document.add(.Document, "", "")
             // text, whether no script runs, whether it may have shadow trees
-            cyclops.html.parse_page(mut vm.document, root, source, !(b is .Bool(true)), vm.truthy(vm.arg(args, 2)))
+            cyclops.html.parse_page(mut vm.document, root, source, !(b is .Bool(true)) && !vm.document.is_mute, vm.truthy(vm.arg(args, 2)))
             return vm.node(root)
         },
         _ => {},
@@ -447,7 +447,7 @@ fn Vm.dom_native(mut vm: Vm, f: DomFn, args: Args) -> Value needs { Engine } fai
         .WriteOn => {
             let text = vm.to_utf8(b)?
             if vm.reader.is_none() && vm.source.is_empty() { return .Null }
-            let r = vm.reader.take() ?? cyclops.html.Reader.of(vm.source, true)
+            let r = vm.reader.take() ?? cyclops.html.Reader.of(vm.source, true, !vm.document.is_mute)
             let parts = r.write(mut vm.document, vm.source_nodes, node, std.mem.take(mut vm.told), text)
             if parts.is_none() && !vm.source.is_empty() { return .Null }
             vm.reader = .Some(move r)

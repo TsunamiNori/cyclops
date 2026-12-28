@@ -38,6 +38,8 @@ priv fn Cage.has_no_windows(c: Cage) -> bool { c.bits & 8 != 0 }
 pub fn Cage.for_window(c: Cage) -> Cage { if c.bits & 128 != 0 { c } else { Cage {} } }
 /// It may send the whole page elsewhere without waiting for the user to press something.
 const FREE: u64 = 256
+/// No script runs in it.
+const NO_SCRIPTS: u64 = 2
 
 /// What a frame of this page is in: what is in a cage inside another one obeys both. Nobody can give
 /// away a right that is not theirs.
@@ -169,6 +171,8 @@ pub struct Tab {
     pub headers: Vec<(str, str)> = []
     pub blocked: Vec<str> = []
     pub is_offline: bool = false
+    /// A client wants no scripts to run in the pages to come.
+    pub is_mute: bool = false
     /// The request of a script that waits for the answer to its dialog, and how many could not wait.
     dialog: Option<u64> = .None
     missed_dialogs: u64 = 0
@@ -459,8 +463,8 @@ priv fn Tab.commit(mut tab: Tab, mut shared: Shared, move arrival: Arrival)
     // XML is read as HTML at first. That stays if it turns out to be broken.
     let is_xml = mime == "application/xhtml+xml" && !tab.is_worker()
     let reader = cyclops.html.Reader.of("", true)
-    let page = if arrival.is_done { cyclops.html.parse(if is_xml { "<!DOCTYPE html>${source}" } else { source.clone() }) } else {
-        let (start, first) = cyclops.html.read_start(source)
+    let page = if arrival.is_done { cyclops.html.parse(if is_xml { "<!DOCTYPE html>${source}" } else { source.clone() }, !tab.is_mute) } else {
+        let (start, first) = cyclops.html.read_start(source, !tab.is_mute)
         reader = first
         tab.rest = .Some(Rest { key: key_of(arrival.number, 0), content_type: known_type(kind, arrival.body, charset), size: 0, read_at: std.sys.Clock.now() })
         start
@@ -506,7 +510,7 @@ priv fn Tab.commit(mut tab: Tab, mut shared: Shared, move arrival: Arrival)
     let local = pairs_json(shared.net.commons.with_mutex { mut c => c.stores[c.store(context, origin)].pairs.clone() })
     let session = "[]"
     for s in tab.session { if s.0 == origin { session = pairs_json(s.1) } }
-    tab.hook("start", ["{${tab.who()},\"view\":${tab.view},\"referrer\":${cyclops.js.quote(referrer)},\"refresh\":${cyclops.js.quote(cyclops.net.header(arrival.headers, "refresh") ?? "")},\"contentType\":${cyclops.js.quote(mime)},\"charset\":\"${charset}\",\"local\":${local},\"session\":${session},\"keeps\":${origin != "null"},\"cage\":${tab.cage.bits},\"base\":${cyclops.js.quote(arrival.visit.base)},${tab.surroundings()}}"])
+    tab.hook("start", ["{${tab.who()},\"view\":${tab.view},\"referrer\":${cyclops.js.quote(referrer)},\"refresh\":${cyclops.js.quote(cyclops.net.header(arrival.headers, "refresh") ?? "")},\"contentType\":${cyclops.js.quote(mime)},\"charset\":\"${charset}\",\"local\":${local},\"session\":${session},\"keeps\":${origin != "null"},\"cage\":${tab.cage.bits | (if tab.is_mute { NO_SCRIPTS } else { 0 })},\"base\":${cyclops.js.quote(arrival.visit.base)},${tab.surroundings()}}"])
     if tab.is_worker() { return tab.work(move arrival.body) }
     if is_xml { tab.hook("xml", [source]) }
     tab.show_cookies(shared)

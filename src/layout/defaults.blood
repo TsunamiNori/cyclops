@@ -21,6 +21,7 @@ fn is_hidden_name(name: str) -> bool {
 fn built_in_display(doc: cyclops.dom.Document, node: u64, n: str) -> u32 {
     if doc.has_attr(node, "hidden") { return V_NONE }
     if is_block_name(n) { return if n == "dialog" && !doc.has_attr(node, "open") { V_NONE } else { V_BLOCK } }
+    if n == "noscript" && doc.is_mute { return V_INLINE }
     if is_hidden_name(n) || (n == "input" && doc.attr(node, "type") is .Some(kind) && kind == "hidden") { return V_NONE }
     match n {
         "table" => V_TABLE,

@@ -66,14 +66,15 @@ const DEEPEST: u64 = 512
 const MOST_OPEN: u64 = 4096
 const MOST_FORMATTING: u64 = 256
 
-pub fn parse(source: str) -> cyclops.dom.Document {
+pub fn parse(source: str, runs_scripts: bool = true) -> cyclops.dom.Document {
     let doc = cyclops.dom.Document.new()
+    doc.is_mute = !runs_scripts
     // An element has two tags and, as a rule, a text next to it.
     let bytes: [u8] = source
     let tags: u64 = 64
     for i in 0..bytes.len { if bytes[i] == '<' { tags += 1 } }
     doc.nodes.reserve(tags + tags / 8)
-    parse_page(mut doc, cyclops.dom.ROOT, source, true, true)
+    parse_page(mut doc, cyclops.dom.ROOT, source, runs_scripts, true)
     doc
 }
 
@@ -95,7 +96,7 @@ pub fn parse_into(mut doc: cyclops.dom.Document, parent: u64, source: str, takes
 
 /// A builder for what is in `parent`. `into` gets it.
 fn Builder.inside(doc: cyclops.dom.Document, parent: u64, into: u64) -> Builder {
-    let b = Builder.new(into, .InBody, true)
+    let b = Builder.new(into, .InBody, !doc.is_mute)
     let context = Open { id: parent, tag: tag_of(lower(doc.nodes[parent].name)), space: doc.nodes[parent].space }
     b.context = .Some(context)
     // `into` plays the part of `<html>`, so that everything ends up in it.

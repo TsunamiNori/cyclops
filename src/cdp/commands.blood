@@ -819,6 +819,7 @@ priv fn Browser.run_emulation(mut b: Browser, i: u64, method: str, params: std.j
             if src.len > 22 || !src.all({ c => cyclops.css.is_ident(c) }) { fail Refused { code: BAD_PARAMS, message: "Invalid locale name" } }
             b.targets[i].tab.set_language(language)
         },
+        "Emulation.setScriptExecutionDisabled" => b.targets[i].tab.is_mute = cyclops.page.flag(params, "value"),
         "Emulation.setDefaultBackgroundColorOverride" => return .Unknown,
         // The page always has the focus, never sleeps and is never slowed down.
         "Emulation.setFocusEmulationEnabled" | "Emulation.setIdleOverride" | "Emulation.clearIdleOverride" | "Emulation.setCPUThrottlingRate"
