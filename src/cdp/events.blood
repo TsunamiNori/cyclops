@@ -280,7 +280,10 @@ priv fn Browser.report(mut b: Browser, tab: u64, move notice: cyclops.page.Notic
         .Download { url, name } => b.emit(tab, .Page, "Page.downloadWillBegin", "{\"frameId\":${frame},\"guid\":\"\",\"url\":${q(url)},\"suggestedFilename\":${q(name)}}"),
         .Stored { origin, key, old, value } => b.share(i, origin, .Pair { key, old, value }),
         .Written { origin, name, count, change } => b.share(i, origin, .Database { name, count, change }),
-        .SocketCreated { id, url } => b.emit(tab, .Network, "Network.webSocketCreated", "{\"requestId\":${q(id)},\"url\":${q(url)}}"),
+        .SocketCreated { id, url, headers } => {
+            b.emit(tab, .Network, "Network.webSocketCreated", "{\"requestId\":${q(id)},\"url\":${q(url)}}")
+            b.emit(tab, .Network, "Network.webSocketWillSendHandshakeRequest", "{\"requestId\":${q(id)},\"timestamp\":${now},\"wallTime\":${cyclops.net.wall_ms() / 1000.0},\"request\":{\"headers\":${headers_json(headers)}}}")
+        },
         .SocketOpen { id, status, headers } => b.emit(tab, .Network, "Network.webSocketHandshakeResponseReceived", "{\"requestId\":${q(id)},\"timestamp\":${now},\"response\":{\"status\":${status},\"statusText\":\"Switching Protocols\",\"headers\":${headers_json(headers)}}}"),
         .SocketSent { id, is_text, data } => b.emit(tab, .Network, "Network.webSocketFrameSent", "{\"requestId\":${q(id)},\"timestamp\":${now},\"response\":${frame_data(is_text, data, true)}}"),
         .SocketGot { id, is_text, data } => b.emit(tab, .Network, "Network.webSocketFrameReceived", "{\"requestId\":${q(id)},\"timestamp\":${now},\"response\":${frame_data(is_text, data, false)}}"),
